@@ -58,7 +58,7 @@
   #app:fullscreen { max-width: none; width: 100vw; height: 100vh; margin: 0; border: 0; border-radius: 0; }
   #app.fs { position: fixed; inset: 0; z-index: 1000; max-width: none; height: auto; margin: 0; border: 0; border-radius: 0; }
   body.fs { overflow: hidden; }
-  #fullscreen { white-space: nowrap; }
+  #fullscreen { min-width: 40px; font-size: 1.15em; line-height: 1; }
   #search { display: flex; gap: 4px; }
   #search input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
                   border-radius: 8px; padding: 5px 10px; width: 210px; }
@@ -129,20 +129,20 @@
   <button data-layer="rain">Rain</button>
   <button data-layer="view">Aurora viewing</button>
   <button data-layer="aurora">Aurora now (NOAA)</button>
+  <button id="overlay" title="Colour the map between the places">Colour overlay</button>
   <form id="search" role="search">
     <input id="q" type="search" placeholder="Search a place…" aria-label="Search a place" autocomplete="off">
     <button type="submit" title="Go to this place">Go</button>
   </form>
   <button id="locate" title="Show where I am">&#x2316; Locate me</button>
   <span id="status">Loading&hellip;</span>
-  <button id="fullscreen" title="Full screen (F)">&#x26F6; Full screen</button>
 </div>
 <div id="map"></div>
 <div class="time">
   <button id="play" title="Play the forecast">&#9654;</button>
   <input id="slider" type="range" min="0" max="0" value="0" step="1" aria-label="Forecast time">
   <span id="when">--</span>
-  <button id="overlay" title="Colour the map between the places">Colour overlay</button>
+  <button id="fullscreen" title="Full screen (F)" aria-label="Full screen">&#x26F6;</button>
 </div>
 <div id="legend"></div>
 </div>
@@ -696,8 +696,9 @@ const app = document.getElementById("app"), fsBtn = document.getElementById("ful
 const isFull = () => !!document.fullscreenElement || app.classList.contains("fs");
 function fsChanged() {
   const full = isFull();
-  fsBtn.innerHTML = full ? "&#x2715; Exit full screen" : "&#x26F6; Full screen";
+  fsBtn.innerHTML = full ? "&#x2715;" : "&#x26F6;";
   fsBtn.title = full ? "Exit full screen (Esc)" : "Full screen (F)";
+  fsBtn.setAttribute("aria-label", full ? "Exit full screen" : "Full screen");
   document.body.classList.toggle("fs", full);
   setTimeout(() => map.invalidateSize(), 100);
 }
