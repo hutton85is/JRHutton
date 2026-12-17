@@ -193,7 +193,6 @@ const sat = L.tileLayer.wms(SAT_URL, {
 document.getElementById("satkind").value = sat.wmsParams.layers;
 
 const tempField = L.imageOverlay("data:,", [[BOUNDS.s, BOUNDS.w], [BOUNDS.n, BOUNDS.e]], { opacity: 0.6, zIndex: 6 });
-const windField = L.imageOverlay("data:,", [[BOUNDS.s, BOUNDS.w], [BOUNDS.n, BOUNDS.e]], { opacity: 0.6, zIndex: 6 });
 const rainField = L.imageOverlay("data:,", [[BOUNDS.s, BOUNDS.w], [BOUNDS.n, BOUNDS.e]], { opacity: 0.8, zIndex: 8 });
 const cloudField = L.imageOverlay("data:,", [[BOUNDS.s, BOUNDS.w], [BOUNDS.n, BOUNDS.e]], { opacity: 0.75, zIndex: 7 });
 const gridRenderer = L.canvas({ padding: 0.3 });
@@ -214,9 +213,7 @@ function tempColor(t) {
   }
   return TEMP_STOPS[TEMP_STOPS.length - 1][1];
 }
-// Wind (m/s): calm green to storm purple; rain (mm/h): clear to blue to purple.
-const WIND_STOPS = [[0, [200, 235, 200]], [5, [120, 200, 120]], [10, [240, 210, 70]], [15, [240, 130, 50]],
-                    [20, [215, 50, 50]], [28, [140, 40, 150]]];
+// Rain (mm/h): clear to blue to purple.
 const RAIN_STOPS = [[0, [90, 160, 230]], [1, [40, 110, 220]], [3, [20, 60, 180]], [6, [130, 40, 170]]];
 function stopColor(stops, v) {
   if (v <= stops[0][0]) return stops[0][1];
@@ -292,10 +289,6 @@ function draw() {
   if (on.temp) {
     const v = valuesAt(1);
     tempField.setUrl(v.length ? field(v, t => [...tempColor(t), 255]) : "data:,");
-  }
-  if (on.wind) {
-    const v = valuesAt(3);
-    windField.setUrl(v.length ? field(v, w => [...stopColor(WIND_STOPS, w), 255]) : "data:,");
   }
   if (on.rain) {
     const v = valuesAt(5);
@@ -378,7 +371,7 @@ function drawAurora() {
 function legend() {
   const parts = [];
   if (on.temp) parts.push(`Temperature <span class="scale" style="background:${tempScaleCss}"></span> -15° to +18°`);
-  if (on.wind) parts.push(`Wind <span class="scale" style="background:${scaleCss(WIND_STOPS, 0, 28)}"></span> 0&ndash;28 m/s, arrow = direction it blows`);
+  if (on.wind) parts.push(`Wind: speed in m/s at each place, arrow = direction it blows`);
   if (on.rain) parts.push(`Rain <span class="scale" style="background:${scaleCss(RAIN_STOPS, 0, 6)}"></span> 0&ndash;6+ mm/h`);
   if (on.cloud) parts.push(`Clouds <span class="scale" style="background:linear-gradient(to right,rgba(70,80,92,0),rgba(70,80,92,.85))"></span> 0&ndash;100%`);
   if (on.view) parts.push("Aurora viewing (Kp + cloud + darkness):" +
@@ -397,7 +390,7 @@ function legend() {
 function applyLayers() {
   for (const b of document.querySelectorAll("button[data-layer]")) b.classList.toggle("on", !!on[b.dataset.layer]);
   document.getElementById("satkind").style.display = on.sat ? "" : "none";
-  const want = [[sat, on.sat], [tempField, on.temp], [windField, on.wind], [cloudField, on.cloud],
+  const want = [[sat, on.sat], [tempField, on.temp], [cloudField, on.cloud],
                 [rainField, on.rain], [auroraGrid, on.aurora]];
   for (const [layer, show] of want) {
     if (show && !map.hasLayer(layer)) map.addLayer(layer);
@@ -480,7 +473,7 @@ const inIceland = () => {
 function setArea(a) {
   area = a;
   const b = [[a.bounds.s, a.bounds.w], [a.bounds.n, a.bounds.e]];
-  for (const f of [tempField, windField, rainField, cloudField]) f.setBounds(b);
+  for (const f of [tempField, rainField, cloudField]) f.setBounds(b);
   map.attributionControl[a.world ? "addAttribution" : "removeAttribution"](OPEN_METEO);
   draw();
 }
