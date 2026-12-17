@@ -144,8 +144,8 @@ def main(out_path):
     aurora = {"grid": None, "time": None}
     try:
         d = get_json(OVATION_URL, timeout=60)
-        # The cells around Iceland: [lon (-180..180), lat, probability]
-        aurora = {"grid": [[p[0] - 360, p[1], p[2]] for p in d["coordinates"] if 328 <= p[0] <= 352 and 60 <= p[1] <= 70],
+        # Every cell in the world with some chance: [lon (-180..180), lat, probability]
+        aurora = {"grid": [[p[0] - 360 if p[0] > 180 else p[0], p[1], p[2]] for p in d["coordinates"] if p[2] >= 1],
                   "time": parse_time(d["Forecast Time"])}
     except Exception as e:
         log(f"OVATION fetch failed: {e}")
