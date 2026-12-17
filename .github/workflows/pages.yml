@@ -1,0 +1,48 @@
+# Builds the site and publishes it to GitHub Pages: on every push to master,
+# and every hour so the Iceland aurora map has fresh forecasts.
+name: Publish site
+
+on:
+  push:
+    branches: [master]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Copy the site
+        run: |
+          mkdir -p _site/data
+          cp -r index.html aurora-map.html CNAME .nojekyll assets projects _site/
+      - name: Build the aurora map data
+        run: python3 tools/build_map_data.py _site/data/map.json
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
