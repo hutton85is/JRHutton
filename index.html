@@ -473,15 +473,31 @@ document.getElementById("locate").addEventListener("click", () => {
 // ---------- search ----------
 // OpenStreetMap Nominatim: one request per search, never while typing (their usage policy).
 const foundLayer = L.layerGroup().addTo(map);
+// Nominatim first; if it fails, Photon (komoot), which uses the same OpenStreetMap data.
+async function geocode(q) {
+  try {
+    const r = await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(q));
+    if (!r.ok) throw new Error(r.status);
+    const [h] = await r.json();
+    return h || null;
+  } catch (e) {
+    const r = await fetch("https://photon.komoot.io/api/?limit=1&q=" + encodeURIComponent(q));
+    if (!r.ok) throw new Error(r.status);
+    const f = (await r.json()).features[0];
+    if (!f) return null;
+    const p = f.properties, [lon, lat] = f.geometry.coordinates;
+    const ext = p.extent;   // [west, north, east, south]
+    return { lat, lon, boundingbox: ext && [ext[3], ext[1], ext[0], ext[2]],
+             display_name: [p.name, p.city, p.state, p.country].filter(Boolean).join(", ") };
+  }
+}
 document.getElementById("search").addEventListener("submit", async e => {
   e.preventDefault();
   const q = document.getElementById("q").value.trim();
   if (!q) return;
   setStatus("Searching…");
   try {
-    const r = await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(q),
-                          { headers: { "Accept-Language": navigator.language || "en" } });
-    const [hit] = await r.json();
+    const hit = await geocode(q);
     if (!hit) { setStatus(`Nothing found for "${q}"`); return; }
     foundLayer.clearLayers();
     const ll = [+hit.lat, +hit.lon];
