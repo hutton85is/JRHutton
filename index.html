@@ -530,7 +530,7 @@ async function loadCities() {
 // Picks the places to show: capitals and the biggest cities first, never closer than GAP
 // pixels to each other, then plain grid points where there's no city (sea, wilderness).
 function pickPoints(list) {
-  const size = map.getSize(), b = map.getBounds(), GAP = 120, MAX = 60, picked = [];
+  const size = map.getSize(), b = map.getBounds(), GAP = 120, MAX = 45, picked = [];
   const near = pt => picked.some(q => Math.hypot(q.pt.x - pt.x, q.pt.y - pt.y) < GAP);
   const wrapLon = lon => { const c = map.getCenter().lng; return lon + 360 * Math.round((c - lon) / 360); };
   for (const [name, country, lat, lon0, pop, cap] of list) {
@@ -542,7 +542,7 @@ function pickPoints(list) {
   }
   for (let y = GAP / 2; y < size.y; y += GAP * 1.2) {
     for (let x = GAP / 2; x < size.x; x += GAP * 1.2) {
-      if (picked.length >= MAX + 20) break;
+      if (picked.length >= MAX + 15) break;
       const pt = L.point(x, y);
       if (near(pt)) continue;
       const ll = map.containerPointToLatLng(pt);
@@ -577,7 +577,10 @@ async function loadWorld() {
   try {
     if (need.length) {
       const r = await fetch(url, { signal: worldCtl.signal });
-      if (!r.ok) throw new Error(r.status);
+      if (!r.ok) {
+        const why = await r.json().catch(() => ({}));
+        throw new Error(/limit/i.test(why.reason || "") ? "limit" : r.status);
+      }
       let res = await r.json();
       if (!Array.isArray(res)) res = [res];
       res.forEach((loc, k) => {
@@ -605,7 +608,9 @@ async function loadWorld() {
               bounds: { s, n, w, e }, fade: [cellKm * 0.8, cellKm * 0.8] });
     document.getElementById("status").textContent = "Weather for this area: Open-Meteo";
   } catch (err) {
-    if (err.name !== "AbortError") document.getElementById("status").textContent = "Couldn't load weather for this area";
+    if (err.name !== "AbortError") document.getElementById("status").textContent = err.message === "limit"
+      ? "The free weather service's daily limit is used up on this network; try again tomorrow"
+      : "Couldn't load weather for this area";
   }
 }
 
