@@ -47,6 +47,11 @@
   #app.fs { position: fixed; inset: 0; z-index: 1000; max-width: none; height: auto; margin: 0; border: 0; border-radius: 0; }
   body.fs { overflow: hidden; }
   #fullscreen { white-space: nowrap; }
+  #search { display: flex; gap: 4px; }
+  #search input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+                  border-radius: 8px; padding: 5px 10px; width: 210px; }
+  #locate { white-space: nowrap; }
+  @media (max-width: 700px) { #search input { width: 140px; } }
   .time { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--card);
           border-top: 1px solid var(--line); }
   .time input { flex: 1; }
@@ -103,7 +108,7 @@
 <body>
 <div id="app">
 <div class="bar">
-  <b>Iceland aurora map</b>
+  <b>Aurora map</b>
   <button data-layer="temp">Temperature</button>
   <button data-layer="cloud">Clouds</button>
   <button data-layer="wind">Wind</button>
@@ -115,6 +120,11 @@
     <option value="mtg_fd:rgb_geocolour">Colour (day) / lights (night)</option>
     <option value="mtg_fd:ir105_hrfi">Infrared (clouds day and night)</option>
   </select>
+  <form id="search" role="search">
+    <input id="q" type="search" placeholder="Search a place…" aria-label="Search a place" autocomplete="off">
+    <button type="submit" title="Go to this place">Go</button>
+  </form>
+  <button id="locate" title="Show where I am">&#x2316; Locate me</button>
   <span id="status">Loading&hellip;</span>
   <button id="fullscreen" title="Full screen (F)">&#x26F6; Full screen</button>
 </div>
@@ -163,8 +173,8 @@ const on = saved || { temp: false, cloud: true, view: true, aurora: false, sat: 
 let data = null, times = [], idx = 0, playing = null;
 
 // ---------- map ----------
-const map = L.map("map", { zoomSnap: 0.5, minZoom: 4, maxZoom: 12, worldCopyJump: false,
-                           maxBounds: [[60.5, -32], [69.5, -5]] }).fitBounds([[63.3, -24.5], [66.6, -13.4]]);
+const map = L.map("map", { zoomSnap: 0.5, minZoom: 2, maxZoom: 14, worldCopyJump: true, preferCanvas: true })
+  .fitBounds([[63.3, -24.5], [66.6, -13.4]]);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
 }).addTo(map);
@@ -179,6 +189,7 @@ const tempField = L.imageOverlay("data:,", [[BOUNDS.s, BOUNDS.w], [BOUNDS.n, BOU
 const windField = L.imageOverlay("data:,", [[BOUNDS.s, BOUNDS.w], [BOUNDS.n, BOUNDS.e]], { opacity: 0.6, zIndex: 6 });
 const rainField = L.imageOverlay("data:,", [[BOUNDS.s, BOUNDS.w], [BOUNDS.n, BOUNDS.e]], { opacity: 0.8, zIndex: 8 });
 const cloudField = L.imageOverlay("data:,", [[BOUNDS.s, BOUNDS.w], [BOUNDS.n, BOUNDS.e]], { opacity: 0.75, zIndex: 7 });
+const gridRenderer = L.canvas({ padding: 0.3 });
 const auroraGrid = L.layerGroup();
 const labels = L.layerGroup().addTo(map);
 
@@ -343,7 +354,7 @@ function drawAurora() {
     if (p < 1) continue;
     auroraGrid.addLayer(L.rectangle([[lat - 0.5, lon - 0.5], [lat + 0.5, lon + 0.5]], {
       stroke: false, fillColor: p >= 50 ? "#d6336c" : p >= 30 ? "#f59f00" : "#2fb344",
-      fillOpacity: Math.min(0.6, 0.12 + p / 60), interactive: true
+      fillOpacity: Math.min(0.6, 0.12 + p / 60), interactive: true, renderer: gridRenderer
     }).bindTooltip(`Aurora chance ${p}%`, { sticky: true }));
   }
 }
@@ -439,6 +450,51 @@ document.getElementById("play").addEventListener("click", () => {
   }, 700);
 });
 map.on("zoomend", () => data && drawLabels());
+
+// ---------- locate me ----------
+// The position stays in this browser: it is only used to move the map.
+const meLayer = L.layerGroup().addTo(map);
+const setStatus = t => { document.getElementById("status").textContent = t; };
+document.getElementById("locate").addEventListener("click", () => {
+  if (!navigator.geolocation) { setStatus("This browser can't share its location"); return; }
+  setStatus("Finding you…");
+  navigator.geolocation.getCurrentPosition(pos => {
+    const ll = [pos.coords.latitude, pos.coords.longitude];
+    meLayer.clearLayers();
+    meLayer.addLayer(L.circle(ll, { radius: pos.coords.accuracy, weight: 1, color: "#1f6fb2", fillOpacity: 0.1 }));
+    meLayer.addLayer(L.circleMarker(ll, { radius: 7, weight: 2, color: "#fff", fillColor: "#1f6fb2", fillOpacity: 1 })
+      .bindTooltip("You are here"));
+    map.setView(ll, Math.max(map.getZoom(), 9));
+    setStatus("Showing your location");
+  }, err => setStatus(err.code === 1 ? "Location access was blocked" : "Couldn't find your location"),
+  { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+});
+
+// ---------- search ----------
+// OpenStreetMap Nominatim: one request per search, never while typing (their usage policy).
+const foundLayer = L.layerGroup().addTo(map);
+document.getElementById("search").addEventListener("submit", async e => {
+  e.preventDefault();
+  const q = document.getElementById("q").value.trim();
+  if (!q) return;
+  setStatus("Searching…");
+  try {
+    const r = await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(q),
+                          { headers: { "Accept-Language": navigator.language || "en" } });
+    const [hit] = await r.json();
+    if (!hit) { setStatus(`Nothing found for "${q}"`); return; }
+    foundLayer.clearLayers();
+    const ll = [+hit.lat, +hit.lon];
+    foundLayer.addLayer(L.marker(ll).bindPopup(hit.display_name).openPopup());
+    const bb = hit.boundingbox && hit.boundingbox.map(Number);
+    if (bb) map.fitBounds([[bb[0], bb[2]], [bb[1], bb[3]]], { maxZoom: 11 });
+    else map.setView(ll, 10);
+    foundLayer.eachLayer(l => l.openPopup());
+    setStatus(hit.display_name.split(",").slice(0, 2).join(","));
+  } catch (err) {
+    setStatus("Search isn't working right now");
+  }
+});
 
 // ---------- full screen ----------
 // Uses the browser's full screen mode where it exists (not on iPhone), otherwise
