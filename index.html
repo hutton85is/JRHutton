@@ -17,7 +17,9 @@
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
-  body { background: var(--bg); color: var(--text);
+  body { color: var(--text); min-height: 100vh;
+         background: radial-gradient(1200px 500px at 20% -10%, #123b3a 0%, transparent 60%),
+                     radial-gradient(900px 400px at 90% -20%, #2a1f4d 0%, transparent 60%), #0b1020;
          font: 14px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px;
          background: var(--card); border-bottom: 1px solid var(--line); }
@@ -38,11 +40,17 @@
   #status { margin-left: auto; color: var(--muted); font-size: 12px; }
   #map { flex: 1; min-height: 300px; }
   /* The map sits in a centred frame; the full screen button makes the frame fill the screen. */
-  #app { display: flex; flex-direction: column; max-width: 1400px; height: min(calc(100vh - 48px), 900px);
-         margin: 24px auto; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+  header.site { max-width: 1200px; margin: 0 auto; padding: 20px 24px 4px; }
+  header.site .brand { font: 700 1.25rem/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+                       color: #e6ebf5; text-decoration: none; letter-spacing: .02em; }
+  header.site .tag { color: #9aa6c2; margin-left: 12px; font-size: 14px; }
+  #app { display: flex; flex-direction: column; max-width: 1150px; height: min(calc(100vh - 120px), 780px);
+         margin: 12px auto 32px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
          background: var(--card); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); }
-  @media (max-width: 1460px) { #app { margin: 24px 24px; } }
-  @media (max-width: 700px) { #app { margin: 0; border: 0; border-radius: 0; height: 100vh; height: 100dvh; } }
+  @media (max-width: 1210px) { #app { margin: 12px 24px 32px; } }
+  @media (max-width: 700px) { #app { margin: 8px 0 0; border-left: 0; border-right: 0; border-radius: 0;
+                                       height: calc(100vh - 60px); height: calc(100dvh - 60px); }
+                              header.site { padding: 14px 16px 4px; } header.site .tag { display: none; } }
   #app:fullscreen { max-width: none; width: 100vw; height: 100vh; margin: 0; border: 0; border-radius: 0; }
   #app.fs { position: fixed; inset: 0; z-index: 1000; max-width: none; height: auto; margin: 0; border: 0; border-radius: 0; }
   body.fs { overflow: hidden; }
@@ -106,6 +114,7 @@
 </style>
 </head>
 <body>
+<header class="site"><a class="brand" href="/">J.R. Hutton</a><span class="tag">Northern lights and weather map</span></header>
 <div id="app">
 <div class="bar">
   <b>Aurora map</b>
