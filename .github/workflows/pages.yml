@@ -31,6 +31,7 @@ jobs:
         run: |
           mkdir -p _site/data
           cp -r index.html aurora-map.html CNAME .nojekyll assets _site/
+          mkdir -p _site/aurora && cp index.html _site/aurora/index.html
       - name: Build the aurora map data
         run: python3 tools/build_map_data.py _site/data/map.json
       - uses: actions/upload-pages-artifact@v5
