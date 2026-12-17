@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light only">
 <title>Weather map · J.R. Hutton</title>
 <meta name="description" content="Weather map for Iceland and the world, and an aurora forecast: temperature, clouds, wind and rain over the next 48 hours.">
 <link rel="stylesheet" href="/assets/leaflet/leaflet.css">
@@ -11,6 +10,10 @@
   :root {
     --bg: #f4f6f8; --card: rgba(255, 255, 255, 0.95); --text: #1d2733; --muted: #6b7785; --line: #d5dde6;
     --btn: #eef2f6; --btn-on: #1f6fb2; --btn-on-text: #fff; --page: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #11161c; --card: rgba(26, 33, 41, 0.95); --text: #e6edf3; --muted: #8b98a6; --line: #2f3a46;
+            --btn: #232c36; --btn-on: #5aa9e6; --btn-on-text: #0b1117; --page: #1a2129; }
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
