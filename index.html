@@ -311,6 +311,7 @@ function drawLabels() {
   const shown = [], GAP = 74;
   const order = area.places.map((p, i) => [p, i]).sort((a, b) => (b[0].major - a[0].major) || (a[1] - b[1]));
   for (const [p] of order) {
+    if (area.world && !p.city) continue;   // sea/wilderness points only shape the colours, no text
     const pt = map.latLngToContainerPoint([p.lat, p.lon]);
     if (shown.some(q => Math.abs(q.x - pt.x) < GAP && Math.abs(q.y - pt.y) < GAP * 0.45)) continue;
     shown.push(pt);
