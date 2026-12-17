@@ -13,6 +13,9 @@ push and again every hour, so the aurora map's forecast stays fresh. Pages must 
 - `tools/build_map_data.py` builds `data/map.json` during the workflow: MET Norway forecasts for
   57 places, NOAA Kp and OVATION, and the Pi's viewing rating (Kp + cloud + darkness). Python
   standard library only; try it with `python3 tools/build_map_data.py /tmp/map.json`.
+- Outside Iceland the page asks [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) in the browser for
+  the places in view. Places come from `assets/cities.json` (Natural Earth populated places, public
+  domain): capitals and the biggest cities first, smaller places as you zoom in.
 - `assets/leaflet/` is the Leaflet 1.9.4 map library (BSD-2-Clause).
 - `CNAME` sets the custom domain.
 

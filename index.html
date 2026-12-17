@@ -240,21 +240,22 @@ const ctx = canvas.getContext("2d");
 
 function field(values, paint) {
   // values: [[lat, lon, v]]; inverse-distance weighting, fading out far from any place
+  const B = area.bounds, cosLat = area.cosLat, [f0, f1] = area.fade;
   const img = ctx.createImageData(FIELD_W, FIELD_H);
-  const yN = merc(BOUNDS.n), yS = merc(BOUNDS.s);
+  const yN = merc(B.n), yS = merc(B.s);
   for (let py = 0; py < FIELD_H; py++) {
     const lat = unmerc(yN + (yS - yN) * (py + 0.5) / FIELD_H);
     for (let px = 0; px < FIELD_W; px++) {
-      const lon = BOUNDS.w + (BOUNDS.e - BOUNDS.w) * (px + 0.5) / FIELD_W;
+      const lon = B.w + (B.e - B.w) * (px + 0.5) / FIELD_W;
       let sw = 0, sv = 0, dmin = 1e9;
       for (const [plat, plon, v] of values) {
-        const dx = (lon - plon) * COSLAT * 111, dy = (lat - plat) * 111;
+        const dx = (lon - plon) * cosLat * 111, dy = (lat - plat) * 111;
         const d2 = dx * dx + dy * dy + 1;
         const w = 1 / Math.pow(d2, 1.5);
         sw += w; sv += w * v;
         if (d2 < dmin) dmin = d2;
       }
-      const fade = Math.max(0, Math.min(1, 1 - (Math.sqrt(dmin) - 30) / 35));
+      const fade = Math.max(0, Math.min(1, 1 - (Math.sqrt(dmin) - f0) / f1));
       const [r, g, b, a] = paint(sv / sw);
       const o = (py * FIELD_W + px) * 4;
       img.data[o] = r; img.data[o + 1] = g; img.data[o + 2] = b; img.data[o + 3] = a * fade;
@@ -266,7 +267,7 @@ function field(values, paint) {
 
 function valuesAt(col) {
   const out = [];
-  for (const p of data.places) {
+  for (const p of area.places) {
     const h = p.hours[idx];
     if (h && h[0] === times[idx] && h[col] != null) out.push([p.lat, p.lon, h[col]]);
   }
@@ -275,7 +276,7 @@ function valuesAt(col) {
 
 // ---------- drawing ----------
 function draw() {
-  if (!data || !times.length) return;
+  if (!data || !times.length || !area) return;
   const ts = times[idx];
   const now = Date.now() / 1000;
   document.getElementById("when").textContent =
@@ -303,9 +304,16 @@ function draw() {
 
 function drawLabels() {
   labels.clearLayers();
+  if (!area) return;
   const zoom = map.getZoom();
-  for (const p of data.places) {
-    if (!p.major && zoom < 7) continue;
+  // Most important places first; skip any that would sit too close to one already shown,
+  // so zoomed out you see only the capital and the biggest places.
+  const shown = [], GAP = 74;
+  const order = area.places.map((p, i) => [p, i]).sort((a, b) => (b[0].major - a[0].major) || (a[1] - b[1]));
+  for (const [p] of order) {
+    const pt = map.latLngToContainerPoint([p.lat, p.lon]);
+    if (shown.some(q => Math.abs(q.x - pt.x) < GAP && Math.abs(q.y - pt.y) < GAP * 0.45)) continue;
+    shown.push(pt);
     const h = p.hours[idx];
     if (!h || h[0] !== times[idx]) continue;
     let html = "";
@@ -314,7 +322,7 @@ function drawLabels() {
     if (on.cloud) html += (html ? " " : "") + "☁" + fmtC(h[2]);
     if (on.wind) html += (html ? " " : "") + windArrow(h[4]) + (h[3] == null ? "--" : Math.round(h[3]));
     if (on.rain) html += (html ? " " : "") + "💧" + fmtRain(h[5]);
-    if (zoom >= 8) html += ` <small style="font-weight:400">${p.name}</small>`;
+    if (p.city || (!area.world && zoom >= 7)) html += ` <small style="font-weight:400">${p.city || p.name}</small>`;
     const m = L.marker([p.lat, p.lon], {
       icon: L.divIcon({ className: "lbl", html: `<span>${html}</span>`, iconSize: [0, 0] }),
       title: p.name, riseOnHover: true
@@ -424,6 +432,7 @@ async function load() {
     const st = d.fetched ? `Forecast updated ${hhmm(d.fetched)}` : "";
     document.getElementById("status").textContent = (d.error ? d.error + " · " : "") + st;
     drawAurora();
+    chooseArea();
     applyLayers();
   } catch (e) {
     document.getElementById("status").textContent = "Couldn't load the forecast. Try reloading.";
@@ -450,6 +459,155 @@ document.getElementById("play").addEventListener("click", () => {
   }, 700);
 });
 map.on("zoomend", () => data && drawLabels());
+
+// ---------- weather outside Iceland ----------
+// Iceland uses the hourly forecasts for 57 places built with the site. Anywhere else, the
+// browser asks Open-Meteo (free, CC BY 4.0) for a grid of points across the current view.
+const ICELAND = { bounds: BOUNDS, fade: [30, 35], cosLat: COSLAT };
+let area = null, worldCtl = null, worldTimer = null;
+const inIceland = () => {
+  const c = map.getCenter();
+  return map.getZoom() >= 4.5 && c.lat > 61.5 && c.lat < 68.5 && c.lng > -28 && c.lng < -10;
+};
+function setArea(a) {
+  area = a;
+  const b = [[a.bounds.s, a.bounds.w], [a.bounds.n, a.bounds.e]];
+  for (const f of [tempField, windField, rainField, cloudField]) f.setBounds(b);
+  map.attributionControl[a.world ? "addAttribution" : "removeAttribution"](OPEN_METEO);
+  draw();
+}
+const OPEN_METEO = 'Weather &copy; <a href="https://open-meteo.com/">Open-Meteo</a>';
+function chooseArea() {
+  if (!data) return;
+  if (inIceland()) {
+    if (worldCtl) worldCtl.abort();
+    if (!area || area.world) setArea({ ...ICELAND, places: data.places });
+    else area.places = data.places;
+    return;
+  }
+  clearTimeout(worldTimer);
+  worldTimer = setTimeout(loadWorld, 500);
+}
+map.on("moveend", chooseArea);
+
+// Kp and darkness, as on the Pi, so "Aurora viewing" also works anywhere.
+const kpAt = ts => { for (const [t, v] of (data && data.kp) || []) if (t <= ts && ts < t + 10800) return v; return null; };
+function sunElevation(ts, lat, lon) {
+  const rad = Math.PI / 180, d = ts / 86400 + 2440587.5 - 2451545.0;
+  const g = ((357.529 + 0.98560028 * d) % 360) * rad, q = (280.459 + 0.98564736 * d) % 360;
+  const lam = ((q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) % 360) * rad, eps = (23.439 - 0.00000036 * d) * rad;
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)), dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+  const lst = ((((18.697374558 + 24.06570982441908 * d) % 24) * 15 + lon) % 360) * rad, la = lat * rad;
+  return Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(lst - ra)) / rad;
+}
+function rate(kp, cloud, sun) {
+  if (sun > -10) return -1;
+  if (cloud != null && cloud >= 85) return 0;
+  let s = kp < 1 ? 0 : kp < 2.33 ? 1 : kp < 4 ? 2 : 3;
+  if (cloud != null && cloud >= 60) s = Math.max(0, s - 1);
+  return s;
+}
+// WMO weather codes to the MET Norway symbol names the popups use.
+function wmoSymbol(c) {
+  if (c == null) return null;
+  if (c >= 95) return "rainandthunder";
+  if (c === 75 || c === 86) return "heavysnow";
+  if (c >= 71) return c === 71 || c === 85 ? "lightsnow" : "snow";
+  if (c === 66 || c === 67) return "sleet";
+  if (c === 65 || c === 82) return "heavyrain";
+  if (c >= 51) return c <= 55 || c === 61 || c === 80 ? "lightrain" : "rain";
+  if (c === 45 || c === 48) return "fog";
+  return ["clearsky", "fair", "partlycloudy", "cloudy"][c] || null;
+}
+
+let cities = null;
+const weatherCache = new Map();   // "lat,lon" -> { at, hours: Map(ts -> row) }
+async function loadCities() {
+  if (!cities) cities = (await (await fetch("/assets/cities.json")).json()).cities;
+  return cities;
+}
+
+// Picks the places to show: capitals and the biggest cities first, never closer than GAP
+// pixels to each other, then plain grid points where there's no city (sea, wilderness).
+function pickPoints(list) {
+  const size = map.getSize(), b = map.getBounds(), GAP = 120, MAX = 60, picked = [];
+  const near = pt => picked.some(q => Math.hypot(q.pt.x - pt.x, q.pt.y - pt.y) < GAP);
+  const wrapLon = lon => { const c = map.getCenter().lng; return lon + 360 * Math.round((c - lon) / 360); };
+  for (const [name, country, lat, lon0, pop, cap] of list) {
+    if (picked.length >= MAX) break;
+    if (lat < b.getSouth() || lat > b.getNorth()) continue;
+    const lon = wrapLon(lon0), pt = map.latLngToContainerPoint([lat, lon]);
+    if (pt.x < 10 || pt.y < 10 || pt.x > size.x - 10 || pt.y > size.y - 10 || near(pt)) continue;
+    picked.push({ lat, lon, name: `${name}, ${country}`, city: name, rank: cap ? 2 : 1, pt });
+  }
+  for (let y = GAP / 2; y < size.y; y += GAP * 1.2) {
+    for (let x = GAP / 2; x < size.x; x += GAP * 1.2) {
+      if (picked.length >= MAX + 20) break;
+      const pt = L.point(x, y);
+      if (near(pt)) continue;
+      const ll = map.containerPointToLatLng(pt);
+      if (Math.abs(ll.lat) > 80) continue;
+      picked.push({ lat: +ll.lat.toFixed(2), lon: +ll.lng.toFixed(2), name: null, city: null, rank: 0, pt });
+    }
+  }
+  return picked;
+}
+
+async function loadWorld() {
+  if (!data || inIceland()) return;
+  let list;
+  try { list = await loadCities(); } catch (e) { list = []; }
+  if (inIceland()) return;
+  const b = map.getBounds();
+  const s = Math.max(-85, b.getSouth()), n = Math.min(85, b.getNorth());
+  let w = b.getWest(), e = b.getEast();
+  if (e - w >= 360) { const c = map.getCenter().lng; w = c - 180; e = c + 180; }
+  const pts = pickPoints(list);
+  const norm = x => ((x + 540) % 360) - 180;
+  const key = p => `${p.lat.toFixed(2)},${norm(p.lon).toFixed(2)}`;
+  const now = Date.now();
+  const need = pts.filter(p => { const c = weatherCache.get(key(p)); return !c || now - c.at > 30 * 60 * 1000; });
+  if (worldCtl) worldCtl.abort();
+  worldCtl = new AbortController();
+  document.getElementById("status").textContent = "Loading weather for this area…";
+  const url = "https://api.open-meteo.com/v1/forecast?latitude=" + need.map(p => p.lat.toFixed(2)).join(",") +
+    "&longitude=" + need.map(p => norm(p.lon).toFixed(2)).join(",") +
+    "&hourly=temperature_2m,cloud_cover,wind_speed_10m,wind_direction_10m,precipitation,weather_code" +
+    "&wind_speed_unit=ms&timeformat=unixtime&timezone=GMT&past_hours=1&forecast_hours=49";
+  try {
+    if (need.length) {
+      const r = await fetch(url, { signal: worldCtl.signal });
+      if (!r.ok) throw new Error(r.status);
+      let res = await r.json();
+      if (!Array.isArray(res)) res = [res];
+      res.forEach((loc, k) => {
+        const H = loc.hourly, rows = new Map();
+        H.time.forEach((t, i) => rows.set(t, [t, H.temperature_2m[i], H.cloud_cover[i], H.wind_speed_10m[i],
+          H.wind_direction_10m[i], H.precipitation[i], wmoSymbol(H.weather_code[i])]));
+        weatherCache.set(key(need[k]), { at: now, hours: rows });
+      });
+    }
+    const places = pts.filter(p => weatherCache.has(key(p))).map(p => {
+      const rows = weatherCache.get(key(p)).hours;
+      const latTxt = `${Math.abs(p.lat).toFixed(1)}°${p.lat >= 0 ? "N" : "S"}`, lo = norm(p.lon);
+      return { name: p.name || `${latTxt}, ${Math.abs(lo).toFixed(1)}°${lo >= 0 ? "E" : "W"}`, city: p.city,
+               lat: p.lat, lon: p.lon, major: p.rank, hours: times.map(t => {
+                 const h = rows.get(t);
+                 if (!h) return [t, null, null, null, null, null, null, null];
+                 const kp = kpAt(t);
+                 return [...h, kp == null ? null : rate(kp, h[2], sunElevation(t, p.lat, p.lon))];
+               }) };
+    });
+    const latMid = (s + n) / 2;
+    const kmPerPx = (e - w) * 111 * Math.cos(latMid * Math.PI / 180) / map.getSize().x;
+    const cellKm = Math.max(10, kmPerPx * 140);
+    setArea({ world: true, places, cosLat: Math.cos(latMid * Math.PI / 180),
+              bounds: { s, n, w, e }, fade: [cellKm * 0.8, cellKm * 0.8] });
+    document.getElementById("status").textContent = "Weather for this area: Open-Meteo";
+  } catch (err) {
+    if (err.name !== "AbortError") document.getElementById("status").textContent = "Couldn't load weather for this area";
+  }
+}
 
 // ---------- locate me ----------
 // The position stays in this browser: it is only used to move the map.
