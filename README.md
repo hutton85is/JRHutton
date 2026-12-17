@@ -1,29 +1,14 @@
-# jrhutton
+# jrhutton.com
 
-## Project setup
-```
-npm install
-```
+Personal site of J.R. Hutton, served by GitHub Pages at https://jrhutton.com.
 
-### Compiles and hot-reloads for development
-```
-npm run serve
-```
+It is plain HTML, CSS and JavaScript with no build step. Edit the files and push to `master`.
 
-### Compiles and minifies for production
-```
-npm run build
-```
+- `index.html` is the home page, with the live aurora forecast, projects and about sections.
+- `assets/aurora.js` loads the aurora forecast in the visitor's browser from NOAA's public
+  [Kp index forecast](https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json) and
+  [OVATION 30-minute forecast](https://services.swpc.noaa.gov/json/ovation_aurora_latest.json).
+- `projects/` holds one page per project.
+- `CNAME` sets the custom domain.
 
-### Run your tests
-```
-npm run test
-```
-
-### Lints and fixes files
-```
-npm run lint
-```
-
-### Customize configuration
-See [Configuration Reference](https://cli.vuejs.org/config/).
+The previous Vue version of the site is in the git history.
