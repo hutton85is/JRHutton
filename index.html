@@ -126,11 +126,10 @@
 </style>
 </head>
 <body>
-<header class="site"><a class="brand" href="/">J.R. Hutton</a><span class="tag" id="tag">Weather map</span>
+<header class="site"><a class="brand" href="/">J.R. Hutton</a>
   <nav><a href="/" id="navWeather">Weather</a><a href="/aurora/" id="navAurora">Aurora forecast</a></nav></header>
 <div id="app">
 <div class="bar">
-  <b id="pageTitle">Weather</b>
   <button data-layer="temp">Temperature</button>
   <button data-layer="cloud">Clouds</button>
   <button data-layer="wind">Wind</button>
@@ -198,8 +197,6 @@ let overlay = localStorage.getItem("mapOverlay") === "1";   // colour fields bet
 for (const b of document.querySelectorAll("button[data-layer]")) if (!allowed.includes(b.dataset.layer)) b.remove();
 if (PAGE === "aurora") {
   document.title = "Aurora forecast · J.R. Hutton";
-  document.getElementById("pageTitle").textContent = "Aurora forecast";
-  document.getElementById("tag").textContent = "Northern lights forecast for Iceland";
 }
 document.getElementById(PAGE === "aurora" ? "navAurora" : "navWeather").classList.add("on");
 
