@@ -1,103 +1,396 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>J.R. Hutton</title>
-  <meta name="description" content="J.R. Hutton's projects, including a live aurora forecast for Iceland.">
-  <link rel="stylesheet" href="/assets/style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iceland aurora map · J.R. Hutton</title>
+<meta name="description" content="Live map of where in Iceland you can see the northern lights over the next 48 hours: Kp, cloud cover and darkness at 57 places.">
+<link rel="stylesheet" href="/assets/leaflet/leaflet.css">
+<style>
+  :root {
+    --bg: #f4f6f8; --card: rgba(255, 255, 255, 0.95); --text: #1d2733; --muted: #6b7785; --line: #d5dde6;
+    --btn: #eef2f6; --btn-on: #1f6fb2; --btn-on-text: #fff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #11161c; --card: rgba(26, 33, 41, 0.95); --text: #e6edf3; --muted: #8b98a6; --line: #2f3a46;
+            --btn: #232c36; --btn-on: #5aa9e6; --btn-on-text: #0b1117; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; background: var(--bg); color: var(--text);
+         font: 14px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px;
+         background: var(--card); border-bottom: 1px solid var(--line); }
+  .bar a.back { color: var(--muted); text-decoration: none; margin-right: 6px; white-space: nowrap; }
+  .bar b { margin-right: 8px; }
+  button, select { font: inherit; color: var(--text); background: var(--btn); border: 1px solid var(--line);
+                   border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+  button.on { background: var(--btn-on); color: var(--btn-on-text); border-color: var(--btn-on); }
+  select { padding: 4px 6px; }
+  body.embed .back, body.embed .bar b { display: none; }
+  body.embed { font-size: 12px; overflow: hidden; }
+  body.embed .bar { gap: 4px; padding: 6px; }
+  body.embed button, body.embed select { padding: 3px 7px; border-radius: 6px; }
+  body.embed #map { min-height: 0; }
+  body.embed #status { flex-basis: 100%; margin-left: 0; }
+  body.embed .time { padding: 5px 8px; }
+  body.embed #when { min-width: 0; }
+  #status { margin-left: auto; color: var(--muted); font-size: 12px; }
+  #map { flex: 1; min-height: 300px; }
+  .time { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--card);
+          border-top: 1px solid var(--line); }
+  .time input { flex: 1; }
+  #when { min-width: 150px; text-align: right; font-weight: 600; }
+  #legend { padding: 4px 12px 8px; background: var(--card); color: var(--muted); font-size: 12px;
+            display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: center; }
+  .scale { display: inline-block; width: 120px; height: 10px; border-radius: 3px; vertical-align: middle; margin: 0 4px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; margin: 0 3px 0 6px; }
+  /* place labels */
+  .lbl { background: none; border: none; }
+  .lbl span { display: inline-flex; align-items: center; gap: 3px; transform: translate(-50%, -50%); white-space: nowrap;
+              background: rgba(255, 255, 255, 0.9); color: #1d2733; border: 1px solid rgba(0, 0, 0, 0.25);
+              border-radius: 10px; padding: 1px 6px; font: 600 12px/16px -apple-system, BlinkMacSystemFont, sans-serif;
+              box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
+  .lbl.home span { border: 2px solid #1f6fb2; }
+  .lbl i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+  .leaflet-popup-content { margin: 10px 12px; font-size: 13px; }
+  .pop h3 { margin: 0 0 4px; font-size: 15px; }
+  .pop .big { font-size: 20px; font-weight: 600; }
+  .pop table { border-collapse: collapse; margin-top: 6px; font-size: 12px; }
+  .pop td { padding: 1px 5px; text-align: center; }
+  .pop tr:first-child td { color: #6b7785; }
+  .r-1 { background: #9aa5b1; } .r0 { background: #c0504d; } .r1 { background: #e0b100; }
+  .r2 { background: #8fd14f; } .r3 { background: #137a36; }
+  /* Bigger text and controls on larger screens */
+  @media (min-width: 900px) {
+    body { font-size: 16px; }
+    .bar { gap: 8px; padding: 10px 16px; }
+    .bar b { font-size: 18px; }
+    button, select { padding: 7px 14px; border-radius: 10px; }
+    .time { padding: 10px 16px; gap: 14px; }
+    .time input { height: 24px; }
+    #play { min-width: 44px; }
+    #when { min-width: 190px; font-size: 17px; }
+    #legend { font-size: 14px; padding: 6px 16px 10px; }
+    #status { font-size: 14px; }
+    .scale { width: 160px; height: 12px; }
+    .dot { width: 12px; height: 12px; }
+    .lbl span { font-size: 14px; line-height: 19px; padding: 2px 8px; }
+    .lbl i { width: 11px; height: 11px; }
+    .leaflet-popup-content { font-size: 15px; }
+    .pop h3 { font-size: 18px; }
+    .pop .big { font-size: 24px; }
+    .pop table { font-size: 14px; }
+    .leaflet-control-zoom a { width: 36px !important; height: 36px !important; line-height: 36px !important; font-size: 22px !important; }
+  }
+  @media (min-width: 1600px) {
+    body { font-size: 18px; }
+    .lbl span { font-size: 16px; line-height: 21px; }
+    #legend, #status { font-size: 15px; }
+  }
+</style>
 </head>
 <body>
-  <header class="site">
-    <a class="brand" href="/">J.R. Hutton</a>
-    <nav>
-      <a href="/#aurora">Aurora</a>
-      <a href="/#map">Map</a>
-      <a href="/#projects">Projects</a>
-      <a href="/#about">About</a>
-    </nav>
-  </header>
+<div class="bar">
+  <b>Iceland aurora map</b>
+  <button data-layer="temp">Temperature</button>
+  <button data-layer="cloud">Clouds</button>
+  <button data-layer="view">Aurora viewing</button>
+  <button data-layer="aurora">Aurora now (NOAA)</button>
+  <button data-layer="sat">Satellite</button>
+  <select id="satkind" title="Satellite image">
+    <option value="mtg_fd:rgb_geocolour">Colour (day) / lights (night)</option>
+    <option value="mtg_fd:ir105_hrfi">Infrared (clouds day and night)</option>
+  </select>
+  <span id="status">Loading&hellip;</span>
+</div>
+<div id="map"></div>
+<div class="time">
+  <button id="play" title="Play the forecast">&#9654;</button>
+  <input id="slider" type="range" min="0" max="0" value="0" step="1" aria-label="Forecast time">
+  <span id="when">--</span>
+</div>
+<div id="legend"></div>
 
-  <main>
-    <h1>Projects with Arduino and Raspberry Pi</h1>
-    <p class="lead">Small hardware and software projects, and a live aurora forecast for Iceland.</p>
+<script src="/assets/leaflet/leaflet.js"></script>
+<script>
+"use strict";
+if (new URLSearchParams(location.search).has("embed")) document.body.classList.add("embed");
+// ---------- settings ----------
+const BOUNDS = { s: 62.8, n: 67.05, w: -25.6, e: -12.2 };   // area of the colour fields
+const FIELD_W = 260, FIELD_H = 170;                           // field resolution (pixels)
+const SAT_URL = "https://view.eumetsat.int/geoserver/ows";
+const RATINGS = ["Poor", "Possible", "Good", "Great"];
+const RATING_TEXT = { "-1": "Too light", "0": "Poor / cloudy" };
 
-    <section id="aurora">
-      <h2>Aurora forecast</h2>
-      <div class="panel">
-        <p style="margin-top:0">
-          Location:
-          <select id="aurora-place" aria-label="Location">
-            <option value="64.15,-21.94">Reykjavík</option>
-            <option value="65.68,-18.09">Akureyri</option>
-            <option value="65.26,-14.40">Egilsstaðir</option>
-            <option value="66.07,-23.12">Ísafjörður</option>
-            <option value="63.42,-19.01">Vík</option>
-          </select>
-        </p>
-        <div class="grid">
-          <div class="stat">
-            <div class="label">Chance overhead now</div>
-            <div class="value" id="aurora-now">…</div>
-            <div class="note" id="aurora-now-note">Loading NOAA data</div>
-          </div>
-          <div class="stat">
-            <div class="label">Kp index tonight</div>
-            <div class="value" id="aurora-kp-tonight">…</div>
-            <div class="note" id="aurora-kp-note"></div>
-          </div>
-          <div class="stat">
-            <div class="label">Best night (next 3 days)</div>
-            <div class="value" id="aurora-best">…</div>
-            <div class="note" id="aurora-best-note"></div>
-          </div>
-        </div>
+const SYMBOLS = [
+  ["thunder", "⛈️", "Thunder"], ["heavysnow", "❄️", "Heavy snow"], ["lightsnow", "🌨️", "Light snow"], ["snow", "🌨️", "Snow"],
+  ["sleet", "🌨️", "Sleet"], ["heavyrain", "🌧️", "Heavy rain"], ["lightrain", "🌦️", "Light rain"], ["rain", "🌧️", "Rain"],
+  ["fog", "🌫️", "Fog"], ["partlycloudy", "⛅", "Partly cloudy"], ["cloudy", "☁️", "Cloudy"], ["fair", "🌤️", "Fair"],
+  ["clearsky_night", "🌙", "Clear"], ["clearsky_polartwilight", "🌙", "Clear"], ["clearsky", "☀️", "Clear"],
+];
+function symbol(code) {
+  if (!code) return ["", ""];
+  for (const [k, icon, text] of SYMBOLS) if (code.includes(k)) return [icon, text];
+  return ["", code];
+}
+const DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+const compass = d => d == null ? "" : DIRS[Math.round(d / 45) % 8];
+const fmtT = v => v == null ? "--" : `${Math.round(v)}°`;
+const fmtC = v => v == null ? "--" : `${Math.round(v)}%`;
+const hhmm = ts => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+const day = ts => new Date(ts * 1000).toLocaleDateString([], { weekday: "short" });
+const ratingText = s => s == null ? "No Kp forecast" : (RATING_TEXT[s] || RATINGS[s]);
 
-        <h3 style="margin:24px 0 0;font-size:1rem">Kp index, every 3 hours</h3>
-        <div class="kp-chart" id="aurora-chart" role="img" aria-label="Kp index forecast chart"></div>
-        <div class="kp-days" id="aurora-days"></div>
-        <div class="legend">
-          <span><i style="background:var(--low)"></i>Kp 0–2 quiet</span>
-          <span><i style="background:var(--mid)"></i>Kp 3–4 active</span>
-          <span><i style="background:var(--high)"></i>Kp 5–6 storm</span>
-          <span><i style="background:var(--storm)"></i>Kp 7+ strong storm</span>
-          <span>Faded bars are already observed</span>
-        </div>
-        <p class="small" id="aurora-updated">
-          Data from <a href="https://www.swpc.noaa.gov/products/aurora-30-minute-forecast" target="_blank" rel="noopener">NOAA Space Weather Prediction Center</a>.
-          Clear skies matter as much as activity: check the
-          <a href="https://en.vedur.is/weather/forecasts/aurora/" target="_blank" rel="noopener">Icelandic Met Office cloud cover</a>.
-        </p>
-      </div>
-    </section>
+// ---------- state ----------
+const saved = JSON.parse(localStorage.getItem("mapLayers") || "null");
+const on = saved || { temp: false, cloud: true, view: true, aurora: false, sat: false };
+let data = null, times = [], idx = 0, playing = null;
 
-    <section id="map">
-      <h2>Iceland aurora map</h2>
-      <p class="lead">Where in Iceland you're most likely to see the northern lights over the next 48 hours, from Kp, cloud cover and darkness at 57 places. Ported from my Raspberry Pi weather station and updated every hour. Drag the slider to look ahead, or click a place for its forecast.</p>
-      <div class="panel map-panel">
-        <iframe src="/aurora-map.html?embed" title="Iceland aurora and weather map" loading="lazy"></iframe>
-      </div>
-      <p class="small"><a href="/aurora-map.html">Open the map full screen</a> · Weather: MET Norway (CC BY 4.0) · Aurora: NOAA SWPC · Satellite: EUMETSAT · Map: © OpenStreetMap</p>
-    </section>
+// ---------- map ----------
+const map = L.map("map", { zoomSnap: 0.5, minZoom: 4, maxZoom: 12, worldCopyJump: false,
+                           maxBounds: [[60.5, -32], [69.5, -5]] }).fitBounds([[63.3, -24.5], [66.6, -13.4]]);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+}).addTo(map);
 
-    <section id="projects">
-      <h2>Projects</h2>
-      <ul class="projects">
-        <li><a class="panel" href="/projects/blinking-led.html">
-          <div class="title">Blinking LED on Arduino</div>
-          <div class="desc">Blink an LED every 500 ms using a delay, then using the timer compare registers.</div>
-        </a></li>
-      </ul>
-    </section>
+const sat = L.tileLayer.wms(SAT_URL, {
+  layers: localStorage.getItem("satKind") || "mtg_fd:rgb_geocolour", format: "image/png", transparent: true,
+  version: "1.3.0", opacity: 0.85, attribution: "Satellite &copy; EUMETSAT", zIndex: 5
+});
+document.getElementById("satkind").value = sat.wmsParams.layers;
 
-    <section id="about">
-      <h2>About me</h2>
-      <p>I'm a mechatronics engineer with a great passion for programming. In my spare time I like to create small projects using the Arduino and Raspberry Pi. I finished a B.Sc. in Mechatronics in 2016 at Reykjavík University, and then studied Computer Science to further my knowledge of software development and agile practices.</p>
-      <p>This site is where I share my projects. I mainly code in C and C++, and for Arduino projects I use Atmel Studio. If you want to get in touch, email me at <a href="mailto:hutton85is@yahoo.com">hutton85is@yahoo.com</a>.</p>
-    </section>
-  </main>
+const tempField = L.imageOverlay("data:,", [[BOUNDS.s, BOUNDS.w], [BOUNDS.n, BOUNDS.e]], { opacity: 0.6, zIndex: 6 });
+const cloudField = L.imageOverlay("data:,", [[BOUNDS.s, BOUNDS.w], [BOUNDS.n, BOUNDS.e]], { opacity: 0.75, zIndex: 7 });
+const auroraGrid = L.layerGroup();
+const labels = L.layerGroup().addTo(map);
 
-  <footer>© J.R. Hutton</footer>
-  <script src="/assets/aurora.js"></script>
+// ---------- colours ----------
+const TEMP_STOPS = [[-15, [94, 60, 153]], [-8, [49, 104, 196]], [-3, [92, 166, 230]], [0, [205, 232, 245]],
+                    [3, [253, 240, 170]], [7, [250, 190, 90]], [12, [235, 110, 50]], [18, [200, 40, 40]]];
+function tempColor(t) {
+  if (t <= TEMP_STOPS[0][0]) return TEMP_STOPS[0][1];
+  for (let i = 1; i < TEMP_STOPS.length; i++) {
+    const [t1, c1] = TEMP_STOPS[i];
+    if (t <= t1) {
+      const [t0, c0] = TEMP_STOPS[i - 1], f = (t - t0) / (t1 - t0);
+      return c0.map((v, k) => Math.round(v + (c1[k] - v) * f));
+    }
+  }
+  return TEMP_STOPS[TEMP_STOPS.length - 1][1];
+}
+const tempScaleCss = "linear-gradient(to right," + TEMP_STOPS.map(([t, c]) =>
+  `rgb(${c}) ${((t + 15) / 33 * 100).toFixed(0)}%`).join(",") + ")";
+
+// ---------- colour fields (smooth map between the places) ----------
+const merc = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+const unmerc = y => (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
+const COSLAT = Math.cos(65 * Math.PI / 180);
+const canvas = document.createElement("canvas");
+canvas.width = FIELD_W; canvas.height = FIELD_H;
+const ctx = canvas.getContext("2d");
+
+function field(values, paint) {
+  // values: [[lat, lon, v]]; inverse-distance weighting, fading out far from any place
+  const img = ctx.createImageData(FIELD_W, FIELD_H);
+  const yN = merc(BOUNDS.n), yS = merc(BOUNDS.s);
+  for (let py = 0; py < FIELD_H; py++) {
+    const lat = unmerc(yN + (yS - yN) * (py + 0.5) / FIELD_H);
+    for (let px = 0; px < FIELD_W; px++) {
+      const lon = BOUNDS.w + (BOUNDS.e - BOUNDS.w) * (px + 0.5) / FIELD_W;
+      let sw = 0, sv = 0, dmin = 1e9;
+      for (const [plat, plon, v] of values) {
+        const dx = (lon - plon) * COSLAT * 111, dy = (lat - plat) * 111;
+        const d2 = dx * dx + dy * dy + 1;
+        const w = 1 / Math.pow(d2, 1.5);
+        sw += w; sv += w * v;
+        if (d2 < dmin) dmin = d2;
+      }
+      const fade = Math.max(0, Math.min(1, 1 - (Math.sqrt(dmin) - 30) / 35));
+      const [r, g, b, a] = paint(sv / sw);
+      const o = (py * FIELD_W + px) * 4;
+      img.data[o] = r; img.data[o + 1] = g; img.data[o + 2] = b; img.data[o + 3] = a * fade;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas.toDataURL();
+}
+
+function valuesAt(col) {
+  const out = [];
+  for (const p of data.places) {
+    const h = p.hours[idx];
+    if (h && h[0] === times[idx] && h[col] != null) out.push([p.lat, p.lon, h[col]]);
+  }
+  return out;
+}
+
+// ---------- drawing ----------
+function draw() {
+  if (!data || !times.length) return;
+  const ts = times[idx];
+  const now = Date.now() / 1000;
+  document.getElementById("when").textContent =
+    `${day(ts)} ${hhmm(ts)}` + (Math.abs(ts - now) < 1800 ? " (now)" : ts > now ? ` (+${Math.round((ts - now) / 3600)} h)` : "");
+
+  if (on.temp) {
+    const v = valuesAt(1);
+    tempField.setUrl(v.length ? field(v, t => [...tempColor(t), 255]) : "data:,");
+  }
+  if (on.cloud) {
+    const v = valuesAt(2);
+    cloudField.setUrl(v.length ? field(v, c => [70, 80, 92, Math.round(Math.min(100, Math.max(0, c)) * 2.2)]) : "data:,");
+  }
+  drawLabels();
+}
+
+function drawLabels() {
+  labels.clearLayers();
+  const zoom = map.getZoom();
+  for (const p of data.places) {
+    if (!p.major && zoom < 7) continue;
+    const h = p.hours[idx];
+    if (!h || h[0] !== times[idx]) continue;
+    let html = "";
+    if (on.view) html += `<i class="r${h[7] == null ? -1 : h[7]}"></i>`;
+    if (on.temp || (!on.cloud && !on.view)) html += fmtT(h[1]);
+    if (on.cloud) html += (html ? " " : "") + "☁" + fmtC(h[2]);
+    if (zoom >= 8) html += ` <small style="font-weight:400">${p.name}</small>`;
+    const m = L.marker([p.lat, p.lon], {
+      icon: L.divIcon({ className: "lbl", html: `<span>${html}</span>`, iconSize: [0, 0] }),
+      title: p.name, riseOnHover: true
+    });
+    m.bindPopup(() => popup(p), { maxWidth: 320 });
+    labels.addLayer(m);
+  }
+}
+
+function popup(p) {
+  const i = idx, h = p.hours[i];
+  const [icon, text] = symbol(h[6]);
+  let rows = ["", "", "", ""];
+  for (let k = i; k < Math.min(p.hours.length, i + 25); k += 3) {
+    const q = p.hours[k];
+    rows[0] += `<td>${hhmm(q[0])}</td>`;
+    rows[1] += `<td>${symbol(q[6])[0]}</td>`;
+    rows[2] += `<td>${fmtT(q[1])}</td>`;
+    rows[3] += `<td>${fmtC(q[2])}</td>`;
+  }
+  rows[3] = `<td style="color:#6b7785">cloud</td>` + rows[3];
+  rows = rows.map((r, n) => n === 3 ? r : "<td></td>" + r);
+  return `<div class="pop"><h3>${p.name}</h3>
+    <div>${day(h[0])} ${hhmm(h[0])}</div>
+    <div><span class="big">${icon} ${fmtT(h[1])}</span> ${text}</div>
+    <div>Cloud ${fmtC(h[2])} · wind ${h[3] == null ? "--" : Math.round(h[3])} m/s ${compass(h[4])}
+      · ${h[5] ? h[5].toFixed(1) + " mm" : "dry"}</div>
+    <div>Aurora viewing: <i class="dot r${h[7] == null ? -1 : h[7]}"></i>${ratingText(h[7])}</div>
+    <table>${rows.map(r => `<tr>${r}</tr>`).join("")}</table></div>`;
+}
+
+function drawAurora() {
+  auroraGrid.clearLayers();
+  const a = data && data.aurora;
+  if (!a || !a.grid) return;
+  for (const [lon, lat, p] of a.grid) {
+    if (p < 1) continue;
+    auroraGrid.addLayer(L.rectangle([[lat - 0.5, lon - 0.5], [lat + 0.5, lon + 0.5]], {
+      stroke: false, fillColor: p >= 50 ? "#d6336c" : p >= 30 ? "#f59f00" : "#2fb344",
+      fillOpacity: Math.min(0.6, 0.12 + p / 60), interactive: true
+    }).bindTooltip(`Aurora chance ${p}%`, { sticky: true }));
+  }
+}
+
+function legend() {
+  const parts = [];
+  if (on.temp) parts.push(`Temperature <span class="scale" style="background:${tempScaleCss}"></span> -15° to +18°`);
+  if (on.cloud) parts.push(`Clouds <span class="scale" style="background:linear-gradient(to right,rgba(70,80,92,0),rgba(70,80,92,.85))"></span> 0&ndash;100%`);
+  if (on.view) parts.push("Aurora viewing (Kp + cloud + darkness):" +
+    `<i class="dot r3"></i>Great<i class="dot r2"></i>Good<i class="dot r1"></i>Possible<i class="dot r0"></i>Poor/cloudy<i class="dot r-1"></i>Too light`);
+  if (on.aurora) {
+    const t = data && data.aurora && data.aurora.time;
+    const age = t ? Math.round((Date.now() / 1000 - t) / 3600) : null;
+    parts.push(`Aurora now (NOAA, 1° squares): <i class="dot" style="background:#2fb344"></i>&lt;30%` +
+      `<i class="dot" style="background:#f59f00"></i>30&ndash;50%<i class="dot" style="background:#d6336c"></i>50%+` +
+      (t ? ` · ${age > 2 ? `from ${day(t)} ${hhmm(t)} (not updated yet)` : "for about " + hhmm(t)}` : " · no data yet"));
+  }
+  if (on.sat) parts.push("Satellite: latest image, EUMETSAT, every 10 min (not affected by the time slider)");
+  document.getElementById("legend").innerHTML = parts.map(p => `<span>${p}</span>`).join("") || "Choose a layer above.";
+}
+
+function applyLayers() {
+  for (const b of document.querySelectorAll("button[data-layer]")) b.classList.toggle("on", !!on[b.dataset.layer]);
+  document.getElementById("satkind").style.display = on.sat ? "" : "none";
+  const want = [[sat, on.sat], [tempField, on.temp], [cloudField, on.cloud], [auroraGrid, on.aurora]];
+  for (const [layer, show] of want) {
+    if (show && !map.hasLayer(layer)) map.addLayer(layer);
+    if (!show && map.hasLayer(layer)) map.removeLayer(layer);
+  }
+  if (on.cloud) cloudField.bringToFront();   // clouds over the temperature colours
+  if (on.aurora) auroraGrid.eachLayer(l => l.bringToFront());
+  localStorage.setItem("mapLayers", JSON.stringify(on));
+  legend();
+  draw();
+}
+
+// ---------- data ----------
+async function load() {
+  try {
+    const r = await fetch("/data/map.json", { cache: "no-cache" });
+    const d = await r.json();
+    if (!d.places.length) {
+      document.getElementById("status").textContent = "No forecasts yet. The map updates every hour.";
+      setTimeout(load, 30000);
+      return;
+    }
+    const firstTs = times[idx];
+    data = d;
+    const all = new Set();
+    for (const p of d.places) for (const h of p.hours) all.add(h[0]);
+    times = [...all].sort((a, b) => a - b).slice(0, 48);
+    // keep only the times every place has, so the fields line up
+    for (const p of d.places) {
+      const byTs = new Map(p.hours.map(h => [h[0], h]));
+      p.hours = times.map(t => byTs.get(t) || [t, null, null, null, null, null, null, null]);
+    }
+    const slider = document.getElementById("slider");
+    slider.max = times.length - 1;
+    const now = Date.now() / 1000;
+    const nowIdx = Math.max(0, times.findLastIndex(t => t <= now));
+    idx = firstTs != null && times.includes(firstTs) ? times.indexOf(firstTs) : nowIdx;
+    slider.value = idx;
+    const st = d.fetched ? `Forecast updated ${hhmm(d.fetched)}` : "";
+    document.getElementById("status").textContent = (d.error ? d.error + " · " : "") + st;
+    drawAurora();
+    applyLayers();
+  } catch (e) {
+    document.getElementById("status").textContent = "Couldn't load the forecast. Try reloading.";
+  }
+}
+
+// ---------- controls ----------
+for (const b of document.querySelectorAll("button[data-layer]")) {
+  b.addEventListener("click", () => { on[b.dataset.layer] = !on[b.dataset.layer]; applyLayers(); });
+}
+document.getElementById("satkind").addEventListener("change", e => {
+  sat.setParams({ layers: e.target.value });
+  localStorage.setItem("satKind", e.target.value);
+});
+document.getElementById("slider").addEventListener("input", e => { idx = +e.target.value; draw(); });
+document.getElementById("play").addEventListener("click", () => {
+  const btn = document.getElementById("play");
+  if (playing) { clearInterval(playing); playing = null; btn.innerHTML = "&#9654;"; return; }
+  btn.innerHTML = "&#10074;&#10074;";
+  playing = setInterval(() => {
+    idx = (idx + 1) % times.length;
+    document.getElementById("slider").value = idx;
+    draw();
+  }, 700);
+});
+map.on("zoomend", () => data && drawLabels());
+
+load();
+setInterval(load, 15 * 60 * 1000);
+setInterval(() => on.sat && sat.setParams({ refresh: Date.now() }), 10 * 60 * 1000);
+</script>
 </body>
 </html>
