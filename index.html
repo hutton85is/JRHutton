@@ -16,8 +16,8 @@
             --btn: #232c36; --btn-on: #5aa9e6; --btn-on-text: #0b1117; }
   }
   * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; }
-  body { display: flex; flex-direction: column; background: var(--bg); color: var(--text);
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--text);
          font: 14px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px;
          background: var(--card); border-bottom: 1px solid var(--line); }
@@ -37,6 +37,16 @@
   body.embed #when { min-width: 0; }
   #status { margin-left: auto; color: var(--muted); font-size: 12px; }
   #map { flex: 1; min-height: 300px; }
+  /* The map sits in a centred frame; the full screen button makes the frame fill the screen. */
+  #app { display: flex; flex-direction: column; max-width: 1400px; height: min(calc(100vh - 48px), 900px);
+         margin: 24px auto; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+         background: var(--card); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); }
+  @media (max-width: 1460px) { #app { margin: 24px 24px; } }
+  @media (max-width: 700px) { #app { margin: 0; border: 0; border-radius: 0; height: 100vh; height: 100dvh; } }
+  #app:fullscreen { max-width: none; width: 100vw; height: 100vh; margin: 0; border: 0; border-radius: 0; }
+  #app.fs { position: fixed; inset: 0; z-index: 1000; max-width: none; height: auto; margin: 0; border: 0; border-radius: 0; }
+  body.fs { overflow: hidden; }
+  #fullscreen { white-space: nowrap; }
   .time { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--card);
           border-top: 1px solid var(--line); }
   .time input { flex: 1; }
@@ -91,10 +101,13 @@
 </style>
 </head>
 <body>
+<div id="app">
 <div class="bar">
   <b>Iceland aurora map</b>
   <button data-layer="temp">Temperature</button>
   <button data-layer="cloud">Clouds</button>
+  <button data-layer="wind">Wind</button>
+  <button data-layer="rain">Rain</button>
   <button data-layer="view">Aurora viewing</button>
   <button data-layer="aurora">Aurora now (NOAA)</button>
   <button data-layer="sat">Satellite</button>
@@ -103,6 +116,7 @@
     <option value="mtg_fd:ir105_hrfi">Infrared (clouds day and night)</option>
   </select>
   <span id="status">Loading&hellip;</span>
+  <button id="fullscreen" title="Full screen (F)">&#x26F6; Full screen</button>
 </div>
 <div id="map"></div>
 <div class="time">
@@ -111,6 +125,7 @@
   <span id="when">--</span>
 </div>
 <div id="legend"></div>
+</div>
 
 <script src="/assets/leaflet/leaflet.js"></script>
 <script>
@@ -161,6 +176,8 @@ const sat = L.tileLayer.wms(SAT_URL, {
 document.getElementById("satkind").value = sat.wmsParams.layers;
 
 const tempField = L.imageOverlay("data:,", [[BOUNDS.s, BOUNDS.w], [BOUNDS.n, BOUNDS.e]], { opacity: 0.6, zIndex: 6 });
+const windField = L.imageOverlay("data:,", [[BOUNDS.s, BOUNDS.w], [BOUNDS.n, BOUNDS.e]], { opacity: 0.6, zIndex: 6 });
+const rainField = L.imageOverlay("data:,", [[BOUNDS.s, BOUNDS.w], [BOUNDS.n, BOUNDS.e]], { opacity: 0.8, zIndex: 8 });
 const cloudField = L.imageOverlay("data:,", [[BOUNDS.s, BOUNDS.w], [BOUNDS.n, BOUNDS.e]], { opacity: 0.75, zIndex: 7 });
 const auroraGrid = L.layerGroup();
 const labels = L.layerGroup().addTo(map);
@@ -179,6 +196,26 @@ function tempColor(t) {
   }
   return TEMP_STOPS[TEMP_STOPS.length - 1][1];
 }
+// Wind (m/s): calm green to storm purple; rain (mm/h): clear to blue to purple.
+const WIND_STOPS = [[0, [200, 235, 200]], [5, [120, 200, 120]], [10, [240, 210, 70]], [15, [240, 130, 50]],
+                    [20, [215, 50, 50]], [28, [140, 40, 150]]];
+const RAIN_STOPS = [[0, [90, 160, 230]], [1, [40, 110, 220]], [3, [20, 60, 180]], [6, [130, 40, 170]]];
+function stopColor(stops, v) {
+  if (v <= stops[0][0]) return stops[0][1];
+  for (let i = 1; i < stops.length; i++) {
+    const [v1, c1] = stops[i];
+    if (v <= v1) {
+      const [v0, c0] = stops[i - 1], f = (v - v0) / (v1 - v0);
+      return c0.map((x, k) => Math.round(x + (c1[k] - x) * f));
+    }
+  }
+  return stops[stops.length - 1][1];
+}
+const scaleCss = (stops, lo, hi) => "linear-gradient(to right," + stops.map(([v, c]) =>
+  `rgb(${c}) ${((v - lo) / (hi - lo) * 100).toFixed(0)}%`).join(",") + ")";
+const windArrow = d => d == null ? "" :
+  `<b style="display:inline-block;transform:rotate(${Math.round(d + 180)}deg)">&uarr;</b>`;
+const fmtRain = v => v == null ? "--" : v < 0.05 ? "0" : v < 10 ? v.toFixed(1) : Math.round(v);
 const tempScaleCss = "linear-gradient(to right," + TEMP_STOPS.map(([t, c]) =>
   `rgb(${c}) ${((t + 15) / 33 * 100).toFixed(0)}%`).join(",") + ")";
 
@@ -237,6 +274,15 @@ function draw() {
     const v = valuesAt(1);
     tempField.setUrl(v.length ? field(v, t => [...tempColor(t), 255]) : "data:,");
   }
+  if (on.wind) {
+    const v = valuesAt(3);
+    windField.setUrl(v.length ? field(v, w => [...stopColor(WIND_STOPS, w), 255]) : "data:,");
+  }
+  if (on.rain) {
+    const v = valuesAt(5);
+    rainField.setUrl(v.length ? field(v, r => [...stopColor(RAIN_STOPS, r),
+      r < 0.05 ? 0 : Math.round(Math.min(255, 90 + r * 60))]) : "data:,");
+  }
   if (on.cloud) {
     const v = valuesAt(2);
     cloudField.setUrl(v.length ? field(v, c => [70, 80, 92, Math.round(Math.min(100, Math.max(0, c)) * 2.2)]) : "data:,");
@@ -253,8 +299,10 @@ function drawLabels() {
     if (!h || h[0] !== times[idx]) continue;
     let html = "";
     if (on.view) html += `<i class="r${h[7] == null ? -1 : h[7]}"></i>`;
-    if (on.temp || (!on.cloud && !on.view)) html += fmtT(h[1]);
+    if (on.temp || (!on.cloud && !on.view && !on.wind && !on.rain)) html += fmtT(h[1]);
     if (on.cloud) html += (html ? " " : "") + "☁" + fmtC(h[2]);
+    if (on.wind) html += (html ? " " : "") + windArrow(h[4]) + (h[3] == null ? "--" : Math.round(h[3]));
+    if (on.rain) html += (html ? " " : "") + "💧" + fmtRain(h[5]);
     if (zoom >= 8) html += ` <small style="font-weight:400">${p.name}</small>`;
     const m = L.marker([p.lat, p.lon], {
       icon: L.divIcon({ className: "lbl", html: `<span>${html}</span>`, iconSize: [0, 0] }),
@@ -303,6 +351,8 @@ function drawAurora() {
 function legend() {
   const parts = [];
   if (on.temp) parts.push(`Temperature <span class="scale" style="background:${tempScaleCss}"></span> -15° to +18°`);
+  if (on.wind) parts.push(`Wind <span class="scale" style="background:${scaleCss(WIND_STOPS, 0, 28)}"></span> 0&ndash;28 m/s, arrow = direction it blows`);
+  if (on.rain) parts.push(`Rain <span class="scale" style="background:${scaleCss(RAIN_STOPS, 0, 6)}"></span> 0&ndash;6+ mm/h`);
   if (on.cloud) parts.push(`Clouds <span class="scale" style="background:linear-gradient(to right,rgba(70,80,92,0),rgba(70,80,92,.85))"></span> 0&ndash;100%`);
   if (on.view) parts.push("Aurora viewing (Kp + cloud + darkness):" +
     `<i class="dot r3"></i>Great<i class="dot r2"></i>Good<i class="dot r1"></i>Possible<i class="dot r0"></i>Poor/cloudy<i class="dot r-1"></i>Too light`);
@@ -320,12 +370,14 @@ function legend() {
 function applyLayers() {
   for (const b of document.querySelectorAll("button[data-layer]")) b.classList.toggle("on", !!on[b.dataset.layer]);
   document.getElementById("satkind").style.display = on.sat ? "" : "none";
-  const want = [[sat, on.sat], [tempField, on.temp], [cloudField, on.cloud], [auroraGrid, on.aurora]];
+  const want = [[sat, on.sat], [tempField, on.temp], [windField, on.wind], [cloudField, on.cloud],
+                [rainField, on.rain], [auroraGrid, on.aurora]];
   for (const [layer, show] of want) {
     if (show && !map.hasLayer(layer)) map.addLayer(layer);
     if (!show && map.hasLayer(layer)) map.removeLayer(layer);
   }
   if (on.cloud) cloudField.bringToFront();   // clouds over the temperature colours
+  if (on.rain) rainField.bringToFront();
   if (on.aurora) auroraGrid.eachLayer(l => l.bringToFront());
   localStorage.setItem("mapLayers", JSON.stringify(on));
   legend();
@@ -387,6 +439,32 @@ document.getElementById("play").addEventListener("click", () => {
   }, 700);
 });
 map.on("zoomend", () => data && drawLabels());
+
+// ---------- full screen ----------
+// Uses the browser's full screen mode where it exists (not on iPhone), otherwise
+// lets the map fill the window.
+const app = document.getElementById("app"), fsBtn = document.getElementById("fullscreen");
+const isFull = () => !!document.fullscreenElement || app.classList.contains("fs");
+function fsChanged() {
+  const full = isFull();
+  fsBtn.innerHTML = full ? "&#x2715; Exit full screen" : "&#x26F6; Full screen";
+  fsBtn.title = full ? "Exit full screen (Esc)" : "Full screen (F)";
+  document.body.classList.toggle("fs", full);
+  setTimeout(() => map.invalidateSize(), 100);
+}
+function toggleFull() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (app.classList.contains("fs")) { app.classList.remove("fs"); fsChanged(); }
+  else if (app.requestFullscreen) app.requestFullscreen().catch(() => { app.classList.add("fs"); fsChanged(); });
+  else { app.classList.add("fs"); fsChanged(); }
+}
+fsBtn.addEventListener("click", toggleFull);
+document.addEventListener("fullscreenchange", fsChanged);
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input, select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "f" || e.key === "F") toggleFull();
+  else if (e.key === "Escape" && app.classList.contains("fs")) { app.classList.remove("fs"); fsChanged(); }
+});
 
 load();
 setInterval(load, 15 * 60 * 1000);
