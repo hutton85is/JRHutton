@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>J.R. Hutton</title>
+  <meta name="description" content="J.R. Hutton's projects, including a live aurora forecast for Iceland.">
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <header class="site">
+    <a class="brand" href="/">J.R. Hutton</a>
+    <nav>
+      <a href="/#aurora">Aurora</a>
+      <a href="/#projects">Projects</a>
+      <a href="/#about">About</a>
+    </nav>
+  </header>
+
+  <main>
+    <h1>Projects with Arduino and Raspberry Pi</h1>
+    <p class="lead">Small hardware and software projects, and a live aurora forecast for Iceland.</p>
+
+    <section id="aurora">
+      <h2>Aurora forecast</h2>
+      <div class="panel">
+        <p style="margin-top:0">
+          Location:
+          <select id="aurora-place" aria-label="Location">
+            <option value="64.15,-21.94">Reykjavík</option>
+            <option value="65.68,-18.09">Akureyri</option>
+            <option value="65.26,-14.40">Egilsstaðir</option>
+            <option value="66.07,-23.12">Ísafjörður</option>
+            <option value="63.42,-19.01">Vík</option>
+          </select>
+        </p>
+        <div class="grid">
+          <div class="stat">
+            <div class="label">Chance overhead now</div>
+            <div class="value" id="aurora-now">…</div>
+            <div class="note" id="aurora-now-note">Loading NOAA data</div>
+          </div>
+          <div class="stat">
+            <div class="label">Kp index tonight</div>
+            <div class="value" id="aurora-kp-tonight">…</div>
+            <div class="note" id="aurora-kp-note"></div>
+          </div>
+          <div class="stat">
+            <div class="label">Best night (next 3 days)</div>
+            <div class="value" id="aurora-best">…</div>
+            <div class="note" id="aurora-best-note"></div>
+          </div>
+        </div>
+
+        <h3 style="margin:24px 0 0;font-size:1rem">Kp index, every 3 hours</h3>
+        <div class="kp-chart" id="aurora-chart" role="img" aria-label="Kp index forecast chart"></div>
+        <div class="kp-days" id="aurora-days"></div>
+        <div class="legend">
+          <span><i style="background:var(--low)"></i>Kp 0–2 quiet</span>
+          <span><i style="background:var(--mid)"></i>Kp 3–4 active</span>
+          <span><i style="background:var(--high)"></i>Kp 5–6 storm</span>
+          <span><i style="background:var(--storm)"></i>Kp 7+ strong storm</span>
+          <span>Faded bars are already observed</span>
+        </div>
+        <p class="small" id="aurora-updated">
+          Data from <a href="https://www.swpc.noaa.gov/products/aurora-30-minute-forecast" target="_blank" rel="noopener">NOAA Space Weather Prediction Center</a>.
+          Clear skies matter as much as activity: check the
+          <a href="https://en.vedur.is/weather/forecasts/aurora/" target="_blank" rel="noopener">Icelandic Met Office cloud cover</a>.
+        </p>
+      </div>
+    </section>
+
+    <section id="projects">
+      <h2>Projects</h2>
+      <ul class="projects">
+        <li><a class="panel" href="/projects/blinking-led.html">
+          <div class="title">Blinking LED on Arduino</div>
+          <div class="desc">Blink an LED every 500 ms using a delay, then using the timer compare registers.</div>
+        </a></li>
+      </ul>
+    </section>
+
+    <section id="about">
+      <h2>About me</h2>
+      <p>I'm a mechatronics engineer with a great passion for programming. In my spare time I like to create small projects using the Arduino and Raspberry Pi. I finished a B.Sc. in Mechatronics in 2016 at Reykjavík University, and then studied Computer Science to further my knowledge of software development and agile practices.</p>
+      <p>This site is where I share my projects. I mainly code in C and C++, and for Arduino projects I use Atmel Studio. If you want to get in touch, email me at <a href="mailto:hutton85is@yahoo.com">hutton85is@yahoo.com</a>.</p>
+    </section>
+  </main>
+
+  <footer>© J.R. Hutton</footer>
+  <script src="/assets/aurora.js"></script>
+</body>
+</html>
