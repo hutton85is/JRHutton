@@ -9,17 +9,15 @@
 <style>
   :root {
     --bg: #f4f6f8; --card: rgba(255, 255, 255, 0.95); --text: #1d2733; --muted: #6b7785; --line: #d5dde6;
-    --btn: #eef2f6; --btn-on: #1f6fb2; --btn-on-text: #fff;
+    --btn: #eef2f6; --btn-on: #1f6fb2; --btn-on-text: #fff; --page: #ffffff;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #11161c; --card: rgba(26, 33, 41, 0.95); --text: #e6edf3; --muted: #8b98a6; --line: #2f3a46;
-            --btn: #232c36; --btn-on: #5aa9e6; --btn-on-text: #0b1117; }
+            --btn: #232c36; --btn-on: #5aa9e6; --btn-on-text: #0b1117; --page: #1a2129; }
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
-  body { color: var(--text); min-height: 100vh;
-         background: radial-gradient(1200px 500px at 20% -10%, #123b3a 0%, transparent 60%),
-                     radial-gradient(900px 400px at 90% -20%, #2a1f4d 0%, transparent 60%), #0b1020;
+  body { color: var(--text); min-height: 100vh; background: var(--page);
          font: 14px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px;
          background: var(--card); border-bottom: 1px solid var(--line); }
@@ -42,8 +40,8 @@
   /* The map sits in a centred frame; the full screen button makes the frame fill the screen. */
   header.site { max-width: 1200px; margin: 0 auto; padding: 20px 24px 4px; }
   header.site .brand { font: 700 1.25rem/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-                       color: #e6ebf5; text-decoration: none; letter-spacing: .02em; }
-  header.site .tag { color: #9aa6c2; margin-left: 12px; font-size: 14px; }
+                       color: var(--text); text-decoration: none; letter-spacing: .02em; }
+  header.site .tag { color: var(--muted); margin-left: 12px; font-size: 14px; }
   #app { display: flex; flex-direction: column; max-width: 1150px; height: min(calc(100vh - 120px), 780px);
          margin: 12px auto 32px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
          background: var(--card); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); }
