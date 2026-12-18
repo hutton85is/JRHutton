@@ -78,9 +78,10 @@
           border-top: 1px solid var(--line); }
   .time .track { flex: 1; min-width: 0; }
   .time input { width: 100%; margin: 0; display: block; }
-  /* hour marks every 4 hours under the slider (inset by half the thumb width) */
+  /* hour marks under the slider (inset by half the thumb width) */
   #ticks { position: relative; height: 15px; margin: 2px 9px 0; color: var(--muted); font-size: 11px; }
   #ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  #ticks span.h1 { display: none; }   /* every hour only where there's room (wide screens) */
   #ticks span::before { content: ""; position: absolute; left: 50%; top: -3px; width: 1px; height: 3px; background: var(--muted); }
   #days { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 6px; background: var(--card); }
   #days button { padding: 4px 10px; font-size: 0.9em; }
@@ -116,6 +117,7 @@
     #play { min-width: 44px; }
     #when { min-width: 210px; font-size: 17px; }
     #days { padding: 0 16px 8px; }
+    #ticks span.h1 { display: inline; }
     #legend { font-size: 14px; padding: 6px 16px 10px; }
     #status { font-size: 14px; }
     .scale { width: 160px; height: 12px; }
@@ -510,7 +512,7 @@ document.getElementById("slider").addEventListener("input", e => { idx = +e.targ
 
 // ---------- days ----------
 // One button per day of the forecast (about 5 days). The slider covers the chosen day,
-// moving an hour at a time, with the hours marked every 4 hours underneath.
+// moving an hour at a time, with every hour marked underneath (every 4 hours on small screens).
 let shownDay = null;
 const dayKey = ts => new Date(ts * 1000).toDateString();
 function timeControls() {
@@ -523,7 +525,7 @@ function timeControls() {
   const span = Math.max(1, last - first);
   document.getElementById("ticks").innerHTML = times.slice(first, last + 1).map((t, k) => {
     const h = new Date(t * 1000).getHours();
-    return h % 4 ? "" : `<span style="left:${(k / span * 100).toFixed(2)}%">${String(h).padStart(2, "0")}</span>`;
+    return `<span class="${h % 4 ? "h1" : ""}" style="left:${(k / span * 100).toFixed(2)}%">${String(h).padStart(2, "0")}</span>`;
   }).join("");
   const today = dayKey(Date.now() / 1000), seen = [];
   for (const t of times) if (!seen.includes(dayKey(t))) seen.push(dayKey(t));
