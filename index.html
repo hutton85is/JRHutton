@@ -490,19 +490,20 @@ function setArea(a) {
   area = a;
   const b = [[a.bounds.s, a.bounds.w], [a.bounds.n, a.bounds.e]];
   for (const f of [tempField, rainField, cloudField]) f.setBounds(b);
-  map.attributionControl[a.world ? "addAttribution" : "removeAttribution"](OPEN_METEO);
+  map.attributionControl[a.world || a.extra ? "addAttribution" : "removeAttribution"](OPEN_METEO);
   draw();
 }
-const OPEN_METEO = 'Weather &copy; <a href="https://open-meteo.com/">Open-Meteo</a>';
+const OPEN_METEO = 'Weather &copy; <a href="https://open-meteo.com/">Open-Meteo</a>, places &copy; <a href="https://www.geonames.org/">GeoNames</a>';
 function chooseArea() {
   if (!data) return;
+  clearTimeout(worldTimer);
   if (inIceland()) {
     if (worldCtl) worldCtl.abort();
-    if (!area || area.world) setArea({ ...ICELAND, places: data.places });
-    else area.places = data.places;
+    setArea({ ...ICELAND, places: data.places });
+    // Zoomed in close: add the smaller towns between the forecast places.
+    if (map.getZoom() >= 8) worldTimer = setTimeout(loadLocal, 500);
     return;
   }
-  clearTimeout(worldTimer);
   worldTimer = setTimeout(loadWorld, 500);
 }
 map.on("moveend", chooseArea);
@@ -544,20 +545,42 @@ async function loadCities() {
   return cities;
 }
 
+// Smaller towns (GeoNames, CC BY 4.0), in 5° squares, loaded only when zoomed in close.
+const townTiles = new Map();
+async function loadTowns() {
+  if (map.getZoom() < 7) return [];
+  const b = map.getBounds(), jobs = [];
+  for (let a = Math.floor(b.getSouth() / 5); a <= Math.floor(b.getNorth() / 5); a++) {
+    for (let o = Math.floor(b.getWest() / 5); o <= Math.floor(b.getEast() / 5); o++) {
+      const k = `${a}_${((o + 36) % 72 + 72) % 72 - 36}`;
+      if (!townTiles.has(k)) townTiles.set(k, fetch(`/assets/towns/${k}.json`)
+        .then(r => r.ok ? r.json() : []).catch(() => []));
+      jobs.push(townTiles.get(k));
+    }
+  }
+  const out = [];
+  for (const t of await Promise.all(jobs)) for (const [n, c, lat, lon] of t) out.push([n, c, lat, lon, 0, 0]);
+  return out;
+}
+
 // Picks the places to show: capitals and the biggest cities first, never closer than GAP
 // pixels to each other, then plain grid points where there's no city (sea, wilderness).
-function pickPoints(list) {
-  const size = map.getSize(), b = map.getBounds(), GAP = 120, MAX = 45, picked = [];
-  const near = pt => picked.some(q => Math.hypot(q.pt.x - pt.x, q.pt.y - pt.y) < GAP);
+// "avoid" are places already on the map that new ones must keep clear of.
+function pickPoints(list, { avoid = [], grid = true, GAP = 120 } = {}) {
+  const size = map.getSize(), b = map.getBounds(), MAX = 45, picked = [];
+  const taken = avoid.map(q => map.latLngToContainerPoint([q.lat, q.lon]));
+  const near = pt => picked.some(q => Math.hypot(q.pt.x - pt.x, q.pt.y - pt.y) < GAP) ||
+                     taken.some(q => Math.hypot(q.x - pt.x, q.y - pt.y) < GAP * 0.8 ||
+                                     (Math.abs(q.x - pt.x) < 130 && Math.abs(q.y - pt.y) < 40));
   const wrapLon = lon => { const c = map.getCenter().lng; return lon + 360 * Math.round((c - lon) / 360); };
   for (const [name, country, lat, lon0, pop, cap] of list) {
     if (picked.length >= MAX) break;
     if (lat < b.getSouth() || lat > b.getNorth()) continue;
     const lon = wrapLon(lon0), pt = map.latLngToContainerPoint([lat, lon]);
     if (pt.x < 10 || pt.y < 10 || pt.x > size.x - 10 || pt.y > size.y - 10 || near(pt)) continue;
-    picked.push({ lat, lon, name: `${name}, ${country}`, city: name, rank: cap ? 2 : 1, pt });
+    picked.push({ lat, lon, name: `${name}, ${country}`, city: name, rank: cap ? 2 : pop ? 1 : 0.5, pt });
   }
-  for (let y = GAP / 2; y < size.y; y += GAP * 1.2) {
+  if (grid) for (let y = GAP / 2; y < size.y; y += GAP * 1.2) {
     for (let x = GAP / 2; x < size.x; x += GAP * 1.2) {
       if (picked.length >= MAX + 15) break;
       const pt = L.point(x, y);
@@ -570,54 +593,78 @@ function pickPoints(list) {
   return picked;
 }
 
+const norm = x => ((x + 540) % 360) - 180;
+const pointKey = p => `${p.lat.toFixed(2)},${norm(p.lon).toFixed(2)}`;
+
+// Hourly weather from Open-Meteo for the picked points, as map places.
+async function weatherFor(pts, signal) {
+  const key = pointKey;
+  const now = Date.now();
+  const need = pts.filter(p => { const c = weatherCache.get(key(p)); return !c || now - c.at > 30 * 60 * 1000; });
+  const url = "https://api.open-meteo.com/v1/forecast?latitude=" + need.map(p => p.lat.toFixed(2)).join(",") +
+    "&longitude=" + need.map(p => norm(p.lon).toFixed(2)).join(",") +
+    "&hourly=temperature_2m,cloud_cover,wind_speed_10m,wind_direction_10m,precipitation,weather_code" +
+    "&wind_speed_unit=ms&timeformat=unixtime&timezone=GMT&past_hours=1&forecast_hours=49";
+  if (need.length) {
+    const r = await fetch(url, { signal });
+    if (!r.ok) {
+      const why = await r.json().catch(() => ({}));
+      throw new Error(/limit/i.test(why.reason || "") ? "limit" : r.status);
+    }
+    let res = await r.json();
+    if (!Array.isArray(res)) res = [res];
+    res.forEach((loc, k) => {
+      const H = loc.hourly, rows = new Map();
+      H.time.forEach((t, i) => rows.set(t, [t, H.temperature_2m[i], H.cloud_cover[i], H.wind_speed_10m[i],
+        H.wind_direction_10m[i], H.precipitation[i], wmoSymbol(H.weather_code[i])]));
+      weatherCache.set(key(need[k]), { at: now, hours: rows });
+    });
+  }
+  return pts.filter(p => weatherCache.has(key(p))).map(p => {
+    const rows = weatherCache.get(key(p)).hours;
+    const latTxt = `${Math.abs(p.lat).toFixed(1)}°${p.lat >= 0 ? "N" : "S"}`, lo = norm(p.lon);
+    return { name: p.name || `${latTxt}, ${Math.abs(lo).toFixed(1)}°${lo >= 0 ? "E" : "W"}`, city: p.city,
+             lat: p.lat, lon: p.lon, major: p.rank, hours: times.map(t => {
+               const h = rows.get(t);
+               if (!h) return [t, null, null, null, null, null, null, null];
+               const kp = kpAt(t);
+               return [...h, kp == null ? null : rate(kp, h[2], sunElevation(t, p.lat, p.lon))];
+             }) };
+  });
+}
+
+// Iceland, zoomed in: the forecast places plus smaller towns in the gaps between them.
+async function loadLocal() {
+  if (!data || !inIceland() || map.getZoom() < 8) return;
+  const towns = await loadTowns();
+  if (!inIceland() || map.getZoom() < 8) return;
+  const pts = pickPoints(towns, { avoid: data.places, grid: false, GAP: 100 });
+  if (!pts.length) return;
+  if (worldCtl) worldCtl.abort();
+  const ctl = worldCtl = new AbortController();
+  try {
+    const extra = await weatherFor(pts, ctl.signal);
+    if (ctl !== worldCtl || !inIceland()) return;
+    setArea({ ...ICELAND, extra: true, places: data.places.concat(extra) });
+  } catch (err) { /* the forecast places still show */ }
+}
+
 async function loadWorld() {
   if (!data || inIceland()) return;
   let list;
   try { list = await loadCities(); } catch (e) { list = []; }
+  try { list = list.concat(await loadTowns()); } catch (e) { /* cities only */ }
   if (inIceland()) return;
   const b = map.getBounds();
   const s = Math.max(-85, b.getSouth()), n = Math.min(85, b.getNorth());
   let w = b.getWest(), e = b.getEast();
   if (e - w >= 360) { const c = map.getCenter().lng; w = c - 180; e = c + 180; }
   const pts = pickPoints(list);
-  const norm = x => ((x + 540) % 360) - 180;
-  const key = p => `${p.lat.toFixed(2)},${norm(p.lon).toFixed(2)}`;
-  const now = Date.now();
-  const need = pts.filter(p => { const c = weatherCache.get(key(p)); return !c || now - c.at > 30 * 60 * 1000; });
   if (worldCtl) worldCtl.abort();
   worldCtl = new AbortController();
   document.getElementById("status").textContent = "Loading weather for this area…";
-  const url = "https://api.open-meteo.com/v1/forecast?latitude=" + need.map(p => p.lat.toFixed(2)).join(",") +
-    "&longitude=" + need.map(p => norm(p.lon).toFixed(2)).join(",") +
-    "&hourly=temperature_2m,cloud_cover,wind_speed_10m,wind_direction_10m,precipitation,weather_code" +
-    "&wind_speed_unit=ms&timeformat=unixtime&timezone=GMT&past_hours=1&forecast_hours=49";
   try {
-    if (need.length) {
-      const r = await fetch(url, { signal: worldCtl.signal });
-      if (!r.ok) {
-        const why = await r.json().catch(() => ({}));
-        throw new Error(/limit/i.test(why.reason || "") ? "limit" : r.status);
-      }
-      let res = await r.json();
-      if (!Array.isArray(res)) res = [res];
-      res.forEach((loc, k) => {
-        const H = loc.hourly, rows = new Map();
-        H.time.forEach((t, i) => rows.set(t, [t, H.temperature_2m[i], H.cloud_cover[i], H.wind_speed_10m[i],
-          H.wind_direction_10m[i], H.precipitation[i], wmoSymbol(H.weather_code[i])]));
-        weatherCache.set(key(need[k]), { at: now, hours: rows });
-      });
-    }
-    const places = pts.filter(p => weatherCache.has(key(p))).map(p => {
-      const rows = weatherCache.get(key(p)).hours;
-      const latTxt = `${Math.abs(p.lat).toFixed(1)}°${p.lat >= 0 ? "N" : "S"}`, lo = norm(p.lon);
-      return { name: p.name || `${latTxt}, ${Math.abs(lo).toFixed(1)}°${lo >= 0 ? "E" : "W"}`, city: p.city,
-               lat: p.lat, lon: p.lon, major: p.rank, hours: times.map(t => {
-                 const h = rows.get(t);
-                 if (!h) return [t, null, null, null, null, null, null, null];
-                 const kp = kpAt(t);
-                 return [...h, kp == null ? null : rate(kp, h[2], sunElevation(t, p.lat, p.lon))];
-               }) };
-    });
+    const places = await weatherFor(pts, worldCtl.signal);
     const latMid = (s + n) / 2;
     const kmPerPx = (e - w) * 111 * Math.cos(latMid * Math.PI / 180) / map.getSize().x;
     const cellKm = Math.max(10, kmPerPx * 140);
