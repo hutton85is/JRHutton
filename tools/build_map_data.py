@@ -24,7 +24,8 @@ NOAA = "https://services.swpc.noaa.gov"
 KP_URL = NOAA + "/products/noaa-planetary-k-index-forecast.json"
 OVATION_URL = NOAA + "/json/ovation_aurora_latest.json"
 MET_URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={lat:.2f}&lon={lon:.2f}"
-MAP_HOURS = 48
+MAP_DAYS = 5
+STEP = 3600            # one map time every hour (in between MET's 6-hourly times later on)
 KP_BLOCK = 3 * 3600
 DARK_SUN = -10           # sun this far below the horizon: dark enough for aurora
 RATINGS = ["Poor", "Possible", "Good", "Great"]
@@ -119,18 +120,38 @@ def kp_at(kp, ts):
 
 
 def fetch_place(lat, lon):
+    """MET Norway's forecast: hourly for about 2.5 days, then every 6 hours."""
     data = get_json(MET_URL.format(lat=lat, lon=lon), timeout=20)
     hours = []
     for t in data["properties"]["timeseries"]:
         d = t["data"]
-        if not d.get("next_1_hours"):
-            break  # only the hourly part of the forecast
+        nxt, span = (d.get("next_1_hours"), 1) if d.get("next_1_hours") else (d.get("next_6_hours"), 6)
+        if not nxt:
+            break
         i = d["instant"]["details"]
+        rain = nxt.get("details", {}).get("precipitation_amount")
         hours.append([parse_time(t["time"]), i.get("air_temperature"), i.get("cloud_area_fraction"),
                       i.get("wind_speed"), i.get("wind_from_direction"),
-                      d["next_1_hours"].get("details", {}).get("precipitation_amount"),
-                      d["next_1_hours"].get("summary", {}).get("symbol_code")])
+                      None if rain is None else round(rain / span, 2),      # mm per hour
+                      nxt.get("summary", {}).get("symbol_code")])
     return hours
+
+
+def at_time(raw, ts):
+    """The forecast at ts: exact, or in between two forecast times (wind direction and
+    weather symbol from the nearest one)."""
+    for k, row in enumerate(raw):
+        if row[0] == ts:
+            return row[1:]
+        if row[0] > ts:
+            if k == 0:
+                return None
+            a, b = raw[k - 1], row
+            f = (ts - a[0]) / (b[0] - a[0])
+            near = a if f < 0.5 else b
+            mix = lambda x, y: None if x is None or y is None else round(x + (y - x) * f, 1)
+            return [mix(a[1], b[1]), mix(a[2], b[2]), mix(a[3], b[3]), near[4], a[5], near[6]]
+    return None
 
 
 def main(out_path):
@@ -162,11 +183,11 @@ def main(out_path):
         finally:
             time.sleep(1)  # be gentle with MET Norway
         hours = []
-        for ts, temp, cloud, wind, wdir, rain, symbol in raw:
-            if ts < now - 3600:
+        for ts in range(int(now // STEP) * STEP, int(now) + MAP_DAYS * 86400 + 1, STEP):
+            row = at_time(raw, ts)
+            if row is None:
                 continue
-            if len(hours) >= MAP_HOURS:
-                break
+            temp, cloud, wind, wdir, rain, symbol = row
             k = kp_at(kp, ts)
             score = rate(k, cloud, sun_elevation(ts, lat, lon)) if k is not None else None
             hours.append([ts, temp, cloud, wind, wdir, rain, symbol, score])
