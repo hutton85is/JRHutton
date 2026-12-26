@@ -195,8 +195,21 @@ const DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const compass = d => d == null ? "" : DIRS[Math.round(d / 45) % 8];
 const fmtT = v => v == null ? "--" : `${Math.round(v)}°`;
 const fmtC = v => v == null ? "--" : `${Math.round(v)}%`;
-const hhmm = ts => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-const day = ts => new Date(ts * 1000).toLocaleDateString([], { weekday: "short" });
+// Times are shown in the time zone of what's on the map: Iceland time, or, when you look
+// somewhere else, the zone most of the places in view are in. Looking at more than three
+// zones at once (zoomed far out), it goes back to Iceland time. See viewZone().
+const ICELAND_TZ = "Atlantic/Reykjavik";
+let TZ = ICELAND_TZ;
+const tzFormats = new Map();
+function tzFmt(opts, locale) {
+  const k = TZ + (locale || "") + JSON.stringify(opts);
+  if (!tzFormats.has(k)) tzFormats.set(k, new Intl.DateTimeFormat(locale, { timeZone: TZ, ...opts }));
+  return tzFormats.get(k);
+}
+const hhmm = ts => tzFmt({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(ts * 1000);
+const day = ts => tzFmt({ weekday: "short" }).format(ts * 1000);
+const hourOf = ts => +tzFmt({ hour: "numeric", hourCycle: "h23" }, "en-GB").format(ts * 1000);
+const minuteOf = ts => +tzFmt({ minute: "numeric" }, "en-GB").format(ts * 1000);
 const ratingText = s => s == null ? "No Kp forecast" : (RATING_TEXT[s] || RATINGS[s]);
 
 // ---------- state ----------
@@ -334,8 +347,8 @@ function draw() {
   const ts = times[idx];
   const now = Date.now() / 1000;
   const m = PAGE === "aurora" ? moonAt(ts) : null;
-  document.getElementById("when").innerHTML = new Date(ts * 1000).toLocaleString([],
-    { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) +
+  document.getElementById("when").innerHTML = tzFmt({ weekday: "short", day: "numeric", month: "short",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" }).format(ts * 1000) +
     (ts <= now && now < ts + 3600 ? " (now)" : "") +
     (m ? ` <span class="moon" title="Moon: ${m.name}, ${m.pct}% lit">${m.icon} ${m.pct}%</span>` : "");
   timeControls();
@@ -518,7 +531,7 @@ document.getElementById("slider").addEventListener("input", e => { idx = +e.targ
 // One button per day of the forecast (about 5 days). The slider covers the chosen day,
 // moving an hour at a time, with every hour marked underneath (every 4 hours on small screens).
 let shownDay = null;
-const dayKey = ts => new Date(ts * 1000).toDateString();
+const dayKey = ts => TZ + " " + tzFmt({ year: "numeric", month: "2-digit", day: "2-digit" }, "en-CA").format(ts * 1000);
 function timeControls() {
   const key = dayKey(times[idx]);
   const first = times.findIndex(t => dayKey(t) === key), last = times.findLastIndex(t => dayKey(t) === key);
@@ -528,14 +541,15 @@ function timeControls() {
   shownDay = key;
   const span = Math.max(1, last - first);
   document.getElementById("ticks").innerHTML = times.slice(first, last + 1).map((t, k) => {
-    const h = new Date(t * 1000).getHours();
-    return `<span class="${h % 4 ? "h1" : ""}" style="left:${(k / span * 100).toFixed(2)}%">${String(h).padStart(2, "0")}</span>`;
+    const h = hourOf(t), mm = minuteOf(t);
+    return `<span class="${h % 4 ? "h1" : ""}" style="left:${(k / span * 100).toFixed(2)}%">` +
+      `${String(h).padStart(2, "0")}${mm ? ":" + String(mm).padStart(2, "0") : ""}</span>`;
   }).join("");
   const today = dayKey(Date.now() / 1000), seen = [];
   for (const t of times) if (!seen.includes(dayKey(t))) seen.push(dayKey(t));
   document.getElementById("days").innerHTML = seen.map(k => {
-    const d = new Date(k);
-    const label = k === today ? "Today" : `${d.toLocaleDateString([], { weekday: "short" })} ${d.getDate()}`;
+    const t = times.find(x => dayKey(x) === k);
+    const label = k === today ? "Today" : `${day(t)} ${+tzFmt({ day: "numeric" }, "en-GB").format(t * 1000)}`;
     return `<button data-day="${k}" class="${k === key ? "on" : ""}">${label}</button>`;
   }).join("");
 }
@@ -548,7 +562,7 @@ document.getElementById("days").addEventListener("click", e => {
   const inDay = times.map((t, i) => [t, i]).filter(([t]) => dayKey(t) === k);
   if (k === dayKey(now)) idx = Math.max(0, times.findLastIndex(t => t <= now));
   else idx = inDay.reduce((best, [t, i]) =>
-    Math.abs(new Date(t * 1000).getHours() - want) < Math.abs(new Date(times[best] * 1000).getHours() - want) ? i : best, inDay[0][1]);
+    Math.abs(hourOf(t) - want) < Math.abs(hourOf(times[best]) - want) ? i : best, inDay[0][1]);
   draw();
 });
 document.getElementById("play").addEventListener("click", () => {
@@ -571,8 +585,28 @@ const inIceland = () => {
   const c = map.getCenter();
   return map.getZoom() >= 4.5 && c.lat > 61.5 && c.lat < 68.5 && c.lng > -28 && c.lng < -10;
 };
+// The time zone for what's in view (see the note at ICELAND_TZ).
+function viewZone(a) {
+  if (!a.world) return ICELAND_TZ;
+  const b = map.getBounds();
+  let pl = a.places.filter(p => p.tz && b.contains([p.lat, p.lon]));
+  if (pl.some(p => p.city)) pl = pl.filter(p => p.city);   // towns, not empty sea or land, decide
+  const byOffset = new Map();
+  for (const p of pl) {
+    const g = byOffset.get(p.offset) || new Map();
+    g.set(p.tz, (g.get(p.tz) || 0) + 1);
+    byOffset.set(p.offset, g);
+  }
+  if (!byOffset.size || byOffset.size > 3) return ICELAND_TZ;
+  const count = g => [...g.values()].reduce((x, y) => x + y, 0);
+  const top = [...byOffset.values()].sort((x, y) => count(y) - count(x))[0];
+  return [...top.entries()].sort((x, y) => y[1] - x[1])[0][0];
+}
+
 function setArea(a) {
   area = a;
+  const tz = viewZone(a);
+  if (tz !== TZ) { TZ = tz; shownDay = null; }
   const b = [[a.bounds.s, a.bounds.w], [a.bounds.n, a.bounds.e]];
   for (const f of [tempField, rainField, cloudField]) f.setBounds(b);
   map.attributionControl[a.world || a.extra ? "addAttribution" : "removeAttribution"](OPEN_METEO);
@@ -719,7 +753,7 @@ async function weatherFor(pts, signal) {
   const url = "https://api.open-meteo.com/v1/forecast?latitude=" + need.map(p => p.lat.toFixed(2)).join(",") +
     "&longitude=" + need.map(p => norm(p.lon).toFixed(2)).join(",") +
     "&hourly=temperature_2m,cloud_cover,wind_speed_10m,wind_direction_10m,precipitation,weather_code" +
-    "&wind_speed_unit=ms&timeformat=unixtime&timezone=GMT&past_hours=1&forecast_hours=121";
+    "&wind_speed_unit=ms&timeformat=unixtime&timezone=auto&past_hours=1&forecast_hours=121";
   if (need.length) {
     const r = await fetch(url, { signal });
     if (!r.ok) {
@@ -729,16 +763,18 @@ async function weatherFor(pts, signal) {
     let res = await r.json();
     if (!Array.isArray(res)) res = [res];
     res.forEach((loc, k) => {
-      const H = loc.hourly, rows = new Map();
-      H.time.forEach((t, i) => rows.set(t, [t, H.temperature_2m[i], H.cloud_cover[i], H.wind_speed_10m[i],
-        H.wind_direction_10m[i], H.precipitation[i], wmoSymbol(H.weather_code[i])]));
-      weatherCache.set(key(need[k]), { at: now, hours: rows });
+      // Hours come at local full hours; in a zone like India's (+5:30) that's half past in UTC,
+      // so shift them onto the map's UTC hours.
+      const H = loc.hourly, rows = new Map(), shift = (loc.utc_offset_seconds || 0) % 3600;
+      H.time.forEach((t0, i) => { const t = t0 - shift; rows.set(t, [t, H.temperature_2m[i], H.cloud_cover[i], H.wind_speed_10m[i],
+        H.wind_direction_10m[i], H.precipitation[i], wmoSymbol(H.weather_code[i])]); });
+      weatherCache.set(key(need[k]), { at: now, hours: rows, tz: loc.timezone, offset: loc.utc_offset_seconds });
     });
   }
   return pts.filter(p => weatherCache.has(key(p))).map(p => {
-    const rows = weatherCache.get(key(p)).hours;
+    const { hours: rows, tz, offset } = weatherCache.get(key(p));
     const latTxt = `${Math.abs(p.lat).toFixed(1)}°${p.lat >= 0 ? "N" : "S"}`, lo = norm(p.lon);
-    return { name: p.name || `${latTxt}, ${Math.abs(lo).toFixed(1)}°${lo >= 0 ? "E" : "W"}`, city: p.city,
+    return { name: p.name || `${latTxt}, ${Math.abs(lo).toFixed(1)}°${lo >= 0 ? "E" : "W"}`, city: p.city, tz, offset,
              lat: p.lat, lon: p.lon, major: p.rank, hours: times.map(t => {
                const h = rows.get(t);
                if (!h) return [t, null, null, null, null, null, null, null];
