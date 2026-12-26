@@ -333,9 +333,11 @@ function draw() {
   if (!data || !times.length || !area) return;
   const ts = times[idx];
   const now = Date.now() / 1000;
-  document.getElementById("when").textContent = new Date(ts * 1000).toLocaleString([],
+  const m = PAGE === "aurora" ? moonAt(ts) : null;
+  document.getElementById("when").innerHTML = new Date(ts * 1000).toLocaleString([],
     { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) +
-    (ts <= now && now < ts + 3600 ? " (now)" : "");
+    (ts <= now && now < ts + 3600 ? " (now)" : "") +
+    (m ? ` <span class="moon" title="Moon: ${m.name}, ${m.pct}% lit">${m.icon} ${m.pct}%</span>` : "");
   timeControls();
 
   if (on.temp && overlay) {
@@ -383,7 +385,7 @@ function drawLabels() {
       icon: L.divIcon({ className: "lbl", html: `<span>${html}</span>`, iconSize: [0, 0] }),
       title: p.name, riseOnHover: true
     });
-    m.bindPopup(() => popup(p), { maxWidth: 320 });
+    m.bindPopup(() => popup(p), { maxWidth: 480 });
     labels.addLayer(m);
   }
 }
@@ -407,7 +409,9 @@ function popup(p) {
     <div>Cloud ${fmtC(h[2])} · wind ${h[3] == null ? "--" : Math.round(h[3])} m/s ${compass(h[4])}
       · ${h[5] ? h[5].toFixed(1) + " mm" : "dry"}</div>
     ${PAGE === "aurora" ? `<div>Aurora viewing: <i class="dot r${h[7] == null ? -1 : h[7]}"></i>${ratingText(h[7])}` +
-      ` · Kp ${kpAt(h[0]) == null ? "--" : kpAt(h[0]).toFixed(1)}</div>` : ""}
+      ` · Kp ${kpAt(h[0]) == null ? "--" : kpAt(h[0]).toFixed(1)}</div>` +
+      (m => `<div>Moon: ${m.icon} ${m.pct}% lit (${m.name.toLowerCase()}), ` +
+        (m.alt > 0 ? `up, ${Math.round(m.alt)}° high` : "below the horizon") + "</div>")(moonAt(h[0], p.lat, p.lon)) : ""}
     <table>${rows.map(r => `<tr>${r}</tr>`).join("")}</table></div>`;
 }
 
@@ -591,6 +595,36 @@ map.on("moveend", chooseArea);
 
 // Kp and darkness, as on the Pi, so "Aurora viewing" also works anywhere.
 const kpAt = ts => { for (const [t, v] of (data && data.kp) || []) if (t <= ts && ts < t + 10800) return v; return null; };
+// The moon: how much of it is lit, its phase, and how high it is over a place.
+// Low-precision formulas (about 1° and 1%), plenty for a map.
+function moonAt(ts, lat, lon) {
+  const rad = Math.PI / 180, e = 23.4397 * rad, d = ts / 86400 + 2440587.5 - 2451545;
+  const ra = (l, b) => Math.atan2(Math.sin(l) * Math.cos(e) - Math.tan(b) * Math.sin(e), Math.cos(l));
+  const dec = (l, b) => Math.asin(Math.sin(b) * Math.cos(e) + Math.cos(b) * Math.sin(e) * Math.sin(l));
+  // moon
+  const L = rad * (218.316 + 13.176396 * d), M = rad * (134.963 + 13.064993 * d), F = rad * (93.272 + 13.229350 * d);
+  const ml = L + rad * 6.289 * Math.sin(M), mb = rad * 5.128 * Math.sin(F), mDist = 385001 - 20905 * Math.cos(M);
+  const mRa = ra(ml, mb), mDec = dec(ml, mb);
+  // sun
+  const SM = rad * (357.5291 + 0.98560028 * d);
+  const sl = SM + rad * (1.9148 * Math.sin(SM) + 0.02 * Math.sin(2 * SM) + 0.0003 * Math.sin(3 * SM)) + rad * 102.9372 + Math.PI;
+  const sRa = ra(sl, 0), sDec = dec(sl, 0), sDist = 149598000;
+  const phi = Math.acos(Math.sin(sDec) * Math.sin(mDec) + Math.cos(sDec) * Math.cos(mDec) * Math.cos(sRa - mRa));
+  const inc = Math.atan2(sDist * Math.sin(phi), mDist - sDist * Math.cos(phi));
+  const angle = Math.atan2(Math.cos(sDec) * Math.sin(sRa - mRa),
+    Math.sin(sDec) * Math.cos(mDec) - Math.cos(sDec) * Math.sin(mDec) * Math.cos(sRa - mRa));
+  const lit = (1 + Math.cos(inc)) / 2;
+  const phase = 0.5 + 0.5 * inc * (angle < 0 ? -1 : 1) / Math.PI;   // 0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter
+  const k = Math.round(phase * 8) % 8;
+  const NAMES = ["New moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full moon", "Waning gibbous", "Last quarter", "Waning crescent"];
+  const out = { pct: Math.round(lit * 100), name: NAMES[k], icon: "🌑🌒🌓🌔🌕🌖🌗🌘".match(/./gu)[k], alt: null };
+  if (lat != null) {
+    const H = rad * (280.16 + 360.9856235 * d) + lon * rad - mRa, la = lat * rad;
+    out.alt = Math.asin(Math.sin(la) * Math.sin(mDec) + Math.cos(la) * Math.cos(mDec) * Math.cos(H)) / rad;
+  }
+  return out;
+}
+
 function sunElevation(ts, lat, lon) {
   const rad = Math.PI / 180, d = ts / 86400 + 2440587.5 - 2451545.0;
   const g = ((357.529 + 0.98560028 * d) % 360) * rad, q = (280.459 + 0.98564736 * d) % 360;
